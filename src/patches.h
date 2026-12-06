@@ -43,11 +43,26 @@ static const struct pline gCS[] = {   /* No Camera Shake (CAMSHAKE.md, console-t
 static const struct pline gGD[] = {
   {0x603702e, 4, "10270000", "ffffff7f"},
 };
+/* No criminal profile (PROFILE.md, console-tested 2026-12-06 as XML): crime score write 0x5E29B10 -> cave 0x8F6ABA0
+   (asm/profile_lock.asm: score = max(score, 0), zero on the stack: text is execute-only) + score->tier 0x1642672
+   jbe -> jmp (every score reads as Professional; writes nothing, old saves show Professional at once). */
+static const struct pline gNCP[] = {
+  {0x8f6aba0, 26, "0000000000000000000000000000000000000000000000000000", "6a00c5f25f0c24488d642408c4c17a118e44010000e95fefebfc"},
+  {0x5e29b10, 9, "c4c17a118e44010000", "e98b10140390909090"},
+  {0x1642672, 6, "0f8615010000", "e91601000090"},
+  {0x6cb1aba, 7, "48638048010000", "31c00f1f440000"},   /* GET level native: level (Psychopathic stage 1-3, shown instead of the score tier) reads 0 */
+};
+/* Explosion dismemberment (BLOOD-RAGDOLL.md / runs/explode, console-tested 2026-12-06): the explosion limb chain roll in
+   0x5D7A5B0 (only called from the DISMEMBERMENT_DEFAULT explosion path 0x50F35C0) always succeeds when the game chance > 0:
+   jae -> jmp, so hand -> forearm -> upper arm -> head and the leg chain all go. Bleeding / falls never reach this path. */
+static const struct pline gEXD[] = {
+  {0x5d7a657, 1, "73", "eb"},
+};
 /* Dismemberment row (payload only, own block): bullet cut chance = max(game chance, DM_CH) at the roll 0x50F36D2 (asm/gore_dm_own.asm;
    DM_CH float at 0xE803038 is written by dm_tick, not part of the lines) + whole arm / leg allowed (the upper-arm / thigh
    bit filter "and [rbp-0x80], rcx" at 0x50F3BB8 -> nop). Console-tested 2026-12-04 (100 % = one shot). */
 static const struct pline gDM[] = {
-  {0xe803000, 21, "000000000000000000000000000000000000000000", "c5fa5f0530000000c5f057c9c5f82ec1e9c5068ff6"},
+  {0xe803000, 54, "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "488d64248051488b8db0feffff4885c974048379780059488da424800000007408c5fa5f050f000000c5f057c9c5f82ec1e9a4068ff6"},
   {0x50f3bb8, 4, "48214d80", "0f1f4000"},
   {0x50f36d2, 8, "c5f057c9c5f82ec1", "e929f97009909090"},
 };
@@ -468,6 +483,8 @@ static const struct pgroup GROUPS[] = {
   {"PS5 preset on PS5 Pro with TAA", 0, 44, gPT},
   {"No Dark Edges", 0, 5, gD},
   {"Gore dead bodies", 0, 1, gGD},
+  {"No criminal profile", 0, 4, gNCP},
+  {"Explosion dismemberment", 0, 1, gEXD},
   {"Unlock hidden settings", 1, sizeof g_names / sizeof g_names[0], g_names},
   {"Ultrawide 21:9", 0, 3, gW21},
   {"Ultrawide 32:9", 0, 3, gW32},

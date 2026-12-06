@@ -266,23 +266,36 @@
   </Metadata>
   <Metadata Title="Grand Theft Auto VI" Name="Dismemberment 25%" Note="Every hit on a limb or the head has at least a 25% chance to cut it off, whole arms and legs too. Use only one Dismemberment patch." Author="ZiZc3" PatchVer="1.0" AppVer="01.002.001" AppElf="eboot.bin">
     <PatchList>
-      <Line Type="bytes" Address="0x0936ab60" Value="488d64248050b80000803ec5f96ec8c5fa5fc158488da42480000000c5f057c9c5f82ec1e9518b18fc" />
+      <Line Type="bytes" Address="0x0936ab60" Value="488d64248050488b85b0feffff4885c0741383787800740db80000803ec5f96ec8c5fa5fc158488da42480000000c5f057c9c5f82ec1e93f8b18fc" />
       <Line Type="bytes" Address="0x054f3bb8" Value="0f1f4000" />
       <Line Type="bytes" Address="0x054f36d2" Value="e98974e703909090" />
     </PatchList>
   </Metadata>
   <Metadata Title="Grand Theft Auto VI" Name="Dismemberment 50%" Note="Every hit on a limb or the head has at least a 50% chance to cut it off, whole arms and legs too. Use only one Dismemberment patch." Author="ZiZc3" PatchVer="1.0" AppVer="01.002.001" AppElf="eboot.bin">
     <PatchList>
-      <Line Type="bytes" Address="0x0936ab60" Value="488d64248050b80000003fc5f96ec8c5fa5fc158488da42480000000c5f057c9c5f82ec1e9518b18fc" />
+      <Line Type="bytes" Address="0x0936ab60" Value="488d64248050488b85b0feffff4885c0741383787800740db80000003fc5f96ec8c5fa5fc158488da42480000000c5f057c9c5f82ec1e93f8b18fc" />
       <Line Type="bytes" Address="0x054f3bb8" Value="0f1f4000" />
       <Line Type="bytes" Address="0x054f36d2" Value="e98974e703909090" />
     </PatchList>
   </Metadata>
   <Metadata Title="Grand Theft Auto VI" Name="Dismemberment 100%" Note="Every hit on a limb or the head cuts it off with one shot, whole arms and legs too. Use only one Dismemberment patch." Author="ZiZc3" PatchVer="1.0" AppVer="01.002.001" AppElf="eboot.bin">
     <PatchList>
-      <Line Type="bytes" Address="0x0936ab60" Value="488d64248050b80000803fc5f96ec8c5fa5fc158488da42480000000c5f057c9c5f82ec1e9518b18fc" />
+      <Line Type="bytes" Address="0x0936ab60" Value="488d64248050488b85b0feffff4885c0741383787800740db80000803fc5f96ec8c5fa5fc158488da42480000000c5f057c9c5f82ec1e93f8b18fc" />
       <Line Type="bytes" Address="0x054f3bb8" Value="0f1f4000" />
       <Line Type="bytes" Address="0x054f36d2" Value="e98974e703909090" />
+    </PatchList>
+  </Metadata>
+  <Metadata Title="Grand Theft Auto VI" Name="No criminal profile" Note="Crimes no longer lower your criminal profile. It always shows Professional, like a new game, also on old saves." Author="ZiZc3" PatchVer="1.0" AppVer="01.002.001" AppElf="eboot.bin">
+    <PatchList>
+      <Line Type="bytes" Address="0x0936aba0" Value="6a00c5f25f0c24488d642408c4c17a118e44010000e95fefebfc" />
+      <Line Type="bytes" Address="0x06229b10" Value="e98b10140390909090" />
+      <Line Type="bytes" Address="0x01a42672" Value="e91601000090" />
+      <Line Type="bytes" Address="0x070b1aba" Value="31c00f1f440000" />
+    </PatchList>
+  </Metadata>
+  <Metadata Title="Grand Theft Auto VI" Name="Explosion dismemberment" Note="Every explosion near a person blows arms, legs and heads off, on the living and on dead bodies. Works with Gore dead bodies." Author="ZiZc3" PatchVer="1.0" AppVer="01.002.001" AppElf="eboot.bin">
+    <PatchList>
+      <Line Type="bytes" Address="0x0617a657" Value="eb" />
     </PatchList>
   </Metadata>
 </Patch>

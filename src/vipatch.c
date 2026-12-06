@@ -48,7 +48,7 @@
 #include "patches.h"
 #endif
 
-#define VERSION   "1.9.4"
+#define VERSION   "1.9.5"
 #define DIR_      "/data/vi-patch"
 #define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
@@ -150,7 +150,7 @@ static int phys_rw(uint64_t va, void *buf, size_t len, int wr) {
 
 /* ------------------------------------------------------------ config: /data/vi-patch/vipatch.txt */
 #define CFG DIR_ "/vipatch.txt"
-static int g_on[32];
+static int g_on[48];
 static void load_config(int n) {
     for (int i = 0; i < n; i++) g_on[i] = GROUPS[i].def;
     FILE *f = fopen(CFG, "r");
@@ -168,14 +168,16 @@ static void load_config(int n) {
                        "# Gyro aim: VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
                        "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n"
                        "# Radio: music in /data/vi-patch/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
-                       "# Color filter: Color Filter and Filter Strength rows in the VI-PATCH tab (colorfilter.txt).\n\n");
+                       "# Color filter: Color Filter and Filter Strength rows in the VI-PATCH tab (colorfilter.txt).\n"
+                       "# No criminal profile: crimes no longer lower your criminal profile; it always shows Professional.\n"
+                       "# Explosion dismemberment: every explosion near a person blows arms, legs and heads off (also dead bodies).\n\n");
             for (int i = 0; i < n; i++) fprintf(f, "%s=%d\n", GROUPS[i].name, GROUPS[i].def);
             fclose(f);
         }
         lg("no config: wrote defaults to " CFG);
         return;
     }
-    char b[256]; int seen[32] = {0}, lastnl = 1;
+    char b[256]; int seen[48] = {0}, lastnl = 1;
     while (fgets(b, sizeof b, f)) {
         size_t bl = strlen(b); lastnl = bl && b[bl - 1] == '\n';
         char *eq = strchr(b, '=');
@@ -2836,7 +2838,7 @@ static uint64_t patch_game(pid_t pid, int n) {
     g_own = 0; g_own_pending = 1;
 
     int ok = 0, already = 0, skipped = 0, later = 0;
-    int st[32];
+    int st[48];
     /* wait until the code is loaded: every group either original or already patched (max 60 s) */
     for (int t = 0; t < 3000; t++) {
         int ready = 1;
