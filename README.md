@@ -68,6 +68,10 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **Dismemberment**: shoot off heads, arms and legs. Pick how often: 25%, 50% or 100% (100% = one shot). In the payload it is the **Dismemberment** slider (0-100) in the **VI-PATCH** tab → **Gore**.
 
+- **Explosion dismemberment**: every explosion near a person blows arms, legs and heads off, on living people and on dead bodies (rockets, grenades, cars blowing up). Works together with Gore dead bodies.
+
+- **No criminal profile**: crimes no longer lower your criminal profile. It always shows Professional, like a new game, also on old saves.
+
 - **No Vignette**: no dark corners when you drive fast or aim.
 
 - **No Dark Edges**: removes the darkening at the top, bottom and sides of the screen.
@@ -132,15 +136,17 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > 720p=0
 > First person=0
 > No Vignette=0
-> No Dark Edges=0
 > No depth of field=0
 > No lens flare=0
 > No Motion Blur=0
-> No Camera Shake=0
 > No Bloom=0
+> No Camera Shake=0
+> Gore dead bodies=0
+> No criminal profile=0
+> Explosion dismemberment=0
 > Freecam=0
 > Gyro aim=0
-> Custom radio=1
+> Custom radio=0
 > Skip intro logos=0
 > Weather fix=1
 > Weather fix Classic=0
@@ -148,10 +154,10 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > Mandy replaces Lucia=0
 > Vicky replaces Lucia=0
 > Close game fix=0
-> Gore dead bodies=0
 > Uncensored=0
 > PS5 preset on PS5 Pro with PSSR=0
 > PS5 preset on PS5 Pro with TAA=0
+> No Dark Edges=0
 > Unlock hidden settings=1
 > Ultrawide 21:9=0
 > Ultrawide 32:9=0
