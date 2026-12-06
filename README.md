@@ -45,6 +45,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 - **Skip intro logos**: the Rockstar logo movie is skipped, so the game goes straight to loading.
 
 - **Mandy replaces Lucia**: Lucia becomes Mandy, with her own face, body and outfits. Works in a new game and on loaded saves: on a save, Lucia's saved look turns into Mandy a few seconds after loading.
+- **Combat Ready Mandy replaces Lucia**: Note **This is only meant for free roam if used on missions where their is characters swapping and outfit changes it could soft lock you** Play as Mandy instead of Lucia by spawning a real Mandy ped like the Leonida Model Changer. Wardrobe and wheel changes keep Mandy. Tip: a make outfit with clothes you won't ware and make a outfit and select that outfit before saving for some reason when you load a save that outfit will become Mandy's default outfit then you should be able to swap to your other outfits.(Made using claude.ai)
 
 - **Vicky replaces Lucia**: Lucia becomes Vicky, with her own face and default outfit. Just a model swap, expect bugs. Works in a new game and on loaded saves: on a save, Lucia's saved look turns into Vicky a few seconds after loading.
 
