@@ -87,9 +87,9 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **No Camera Shake**: removes the camera shake when shooting, from explosions and while driving fast.
   
-- **Mandy outfits & hair(payload only)**: Can pick from 9 Outfits and 3 hair styles.
+- **Mandy outfits & hair(payload only)**: Can pick from 9 Outfits and 3 hair styles.(Made using claude.ai)
 
-- **Breast settings(payload only)**: added 5 sliders to adjust breasts,example settings.
+- **Breast settings(payload only)**: added 5 sliders to adjust breasts,example settings.(Made using claude.ai)
 
 - <table>
     <tr>
