@@ -55,7 +55,7 @@ typedef unsigned long long u64; typedef unsigned long uptr;
 #define MANDY_STREAM    0xefe7506bu
 
 /* state: same footprint (0xec0a0c0..0xec0a0d3) the old Mandy cave used, plus a 16-byte token slot after it */
-typedef struct { uptr lastped; u32 calls; u8 busy, stage, swaps, retries; u32 wait; u8 token[16]; u8 fb; u8 done; u8 pad2[2]; u32 outfit; u32 orig[4]; u32 dg_t6, dg_rem, dg_s9, dg_res, late, dg_rc, dg_kc, dg_rl, dg_rk, dg_rd, dg_np, snapn, snap[128], dg_ty, dg_any, dsn_n, dsn[128], mode; } State;   /* mode: wardrobe fix-up mode, written by the payload from mandywardrobe.txt (0 first+late pass, 1 off, 2 only when something is missing, 3 late pass only) */   /* dg_*: diagnostics read by the payload (logged as "Mandy state") */
+typedef struct { uptr lastped; u32 calls; u8 busy, stage, swaps, retries; u32 wait; u8 token[16]; u8 fb; u8 done; u8 pad2[2]; u32 outfit; u32 orig[4]; u32 dg_t6, dg_rem, dg_s9, dg_res, late, dg_rc, dg_kc, dg_rl, dg_rk, dg_rd, dg_np, snapn, snap[128], dg_ty, dg_any, dsn_n, dsn[128], mode, tscms, latems; u64 t0; } State;   /* mode: wardrobe fix-up mode, written by the payload from mandywardrobe.txt (0 first+late pass, 1 off, 2 only when something is missing, 3 late pass only) */   /* dg_*: diagnostics read by the payload (logged as "Mandy state") */
 #define ST ((volatile State*)0xec0a0c0UL)
 
 #define GATE      30     /* frames with Lucia as a stable player ped before the first swap */
@@ -72,6 +72,7 @@ typedef struct { u8 b[64]; } Args64;
 __attribute__((noinline)) static void zero(void* p, u32 n){ volatile u8* d=p; for(u32 i=0;i<n;i++) d[i]=0; }
 __attribute__((noinline)) static void copy(void* p, const void* q, u32 n){ u8* d=p; const u8* s=q; for(u32 i=0;i<n;i++) d[i]=s[i]; }
 
+static inline u64 rdtsc(void){ u32 lo,hi; __asm__ volatile("rdtsc":"=a"(lo),"=d"(hi)); return ((u64)hi<<32)|lo; }
 static inline float fbits(u32 b){ float f; __asm__("movd %1,%0":"=x"(f):"r"(b)); return f; }
 static NR nat(uptr h, const u64* a, int n){
     u64 e[4]={0,0,0,0}; NR r; Ctx c; zero(&r,sizeof r); zero(&c,sizeof c);
@@ -294,7 +295,7 @@ __attribute__((used)) u32 mandy_check(void){
     if(fb==ST->fb) return 0;
     ST->fb=fb;
     if(ST->busy) return 0;
-    if(ST->token[13]){ ST->token[13]=0; if(ST->done && ST->mode!=1){ ST->retries=0; if(ST->stage!=7){ ST->stage=9; ST->wait=0; ST->late=(ST->mode==3); }   /* a pass already waiting keeps its timer: the wardrobe preview fires requests nonstop */ } }
+    if(ST->token[13]){ ST->token[13]=0; if(ST->done && ST->mode!=1){ ST->retries=0; if(ST->stage!=7){ ST->stage=9; ST->wait=0; ST->late=(ST->mode==3); ST->t0=rdtsc(); }   /* a pass already waiting keeps its timer: the wardrobe preview fires requests nonstop */ } }
     if(ST->stage){ ST->busy=1; return 1; }
     uptr ped=*(uptr*)LOCAL_PED;
     if(!ped){ ST->lastped=0; ST->calls=0; return 0; }
@@ -435,12 +436,14 @@ SECH static u32 restyle(uptr ped){
 /* stage 9: wait for the script's re-dress to finish, then restyle */
 __attribute__((used,noinline,section(".text.h"))) void stage9(void){
     u32 lt=ST->late;   /* 1.9.9h: after the first fix-up a second one runs LATE (the game's own request may still be landing and can undo the first one) */
-    if(++ST->wait<(lt?LATEWAIT:1)) return;
+    u32 w=++ST->wait; if(lt && (w&7)==1) mstream();   /* start streaming Mandy's face/hair at once, not only when the fix-up runs */
+    if(lt && ST->tscms && ST->latems){ if(rdtsc()-ST->t0 < (u64)ST->tscms*ST->latems) return; }   /* 1.9.9q: the wait is real time (the script calls this about twice a second, 24 calls were ~12 s) */
+    else if(w<(lt?LATEWAIT:1)) return;
     uptr ped=*(volatile uptr*)LOCAL_PED; uptr dressed=(uptr)*(volatile u64*)(void*)ST->orig;
     ST->stage=0; ST->late=0;
     if(!ped||ped!=dressed){ ST->dg_res=100+(ped!=0); return; }
     ST->dg_s9++; u32 np=npicked(ST->orig[3]); lk(SCRIPT_LOCK); u32 ok=restyle(ped); unlk(SCRIPT_LOCK); if(!lt || ST->mode==3){ ST->orig[3]=0; ST->snapn=0; } ST->dg_res=(lt?20:0)+ok+1;
-    if(ok==2 && !lt){ ST->late=1; ST->stage=9; ST->wait=0; }
+    if(ok==2 && !lt){ ST->late=1; ST->stage=9; ST->wait=0; ST->t0=rdtsc(); }
     if(ok==2){ msg('W'); if(np) msg('P'); } else if(!ok && !ST->retries) msg('X');
 }
 __asm__(".section .text.gd,\"ax\"\n.globl guard\nguard:\n"
