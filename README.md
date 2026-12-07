@@ -102,11 +102,14 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
     </tr>
     <tr>
       <td align="center">Breast Height</td>
-      <td align="center">7</td>
+      <td align="center">8</td>
     </tr>
     <tr>
-      <td align="center">Beast Volume</td>
-      <td align="center">6</td> </tr> </table>
+      <td align="center">Breast Volume</td>
+      <td align="center">7</td> </tr> 
+    <tr>
+      <td align="center">Breast Lift</td>
+      <td align="center">6</td> </tr></table>
 
 
 - **Color filter (payload only)**: give the whole game a color look from the VI-PATCH tab → Picture. Color Filter picks the look Changes live and is kept for the next start; the game's own effects (and cutscenes that use them) take over while they run. **Needs Unlock hidden settings**. Made by [SoftCastleCode](https://github.com/SoftCastleCode).
