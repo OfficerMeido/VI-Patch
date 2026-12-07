@@ -117,3 +117,13 @@ pending keeps its older snapshot; a new ped clears it. BS_t grew by 24 B (keep[2
 Mandy has 3 hair styles, but the 9 outfits share them, so the row had clones. The engine now lists the learned hairs once each (BS.dh / BS.ndh, in outfit order): the Hair Style row
 goes 0..N (N = distinct learned hairs, 9 until anything is learned) and n applies dh[n-1] (style + colour). Picking an outfit once learns its hair (mandyhair.txt as before), so
 the three styles appear as the outfits wearing them have been picked. BS_t +144 B (reservation 0xE806000..0xE806C00). test_engine: range = distinct hairs, a duplicate is listed once.
+
+## 1.9.9p (Combat Ready Mandy: back to Mandy sooner after a wardrobe change)
+Report: after closing the wardrobe she stays Lucia for ~20 s. The wait is 24 script frames (not seconds), so the time is more likely Mandy's face/hair streaming back in.
+The fix-up wait (mode 3) now starts streaming Mandy's asset at once and every 8 frames (mstream), instead of only when the fix-up runs. The "Mandy state" and "Mandy wardrobe request" log
+lines carry a millisecond timestamp, so payload.log shows how long each step takes.
+
+## 1.9.9q (the wardrobe fix-up waits in real time)
+1.9.9p log (timestamps): wardrobe request at 8489768 ms, fix-up at 8502423 ms = 12.7 s for "24 frames". The swap code only runs when a script calls PLAYER_PED_ID, about twice a second,
+so a frame count is seconds. The wait is now real time: the payload measures the TSC rate once per game launch (State.tscms) and the code compares rdtsc against the time of the last
+wardrobe request (State.t0). Default 2500 ms; second number of /data/vi-patch/mandywardrobe.txt (e.g. `3 2500`, 200..60000). If the TSC rate cannot be measured the old frame count is used.
