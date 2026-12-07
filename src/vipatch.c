@@ -48,7 +48,7 @@
 #include "patches.h"
 #endif
 
-#define VERSION   "1.9.9o"
+#define VERSION   "1.9.9q"
 #define DIR_      "/data/vi-patch"
 #define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
@@ -2860,17 +2860,26 @@ static void rows_tick(void) {
    0 = first pass right away + late pass (1.9.9h..k), 1 = no fix-up (the game's own wardrobe), 2 = fix-up only when part of Mandy's look or a pick is missing,
    3 = late pass only (the fix-up waits until the game's own request has landed) */
 #define CRM_MODE_FILE "/data/vi-patch/mandywardrobe.txt"
+static uint32_t tsc_per_ms(void) {                 /* the wardrobe fix-up waits in real time: the script calls the swap code only about twice a second */
+    int64_t t0 = now_ms(); uint64_t c0 = __builtin_ia32_rdtsc(); usleep(60000);
+    int64_t t1 = now_ms(); uint64_t c1 = __builtin_ia32_rdtsc();
+    if (t1 <= t0) return 0;
+    uint64_t r = (c1 - c0) / (uint64_t)(t1 - t0);
+    return r >= 500000u && r <= 10000000u ? (uint32_t)r : 0;
+}
 static void crm_mode_write(void) {
-    int mode = 3; FILE *f = fopen(CRM_MODE_FILE, "r");
-    if (f) { int m; if (fscanf(f, "%d", &m) == 1 && m >= 0 && m <= 3) mode = m; fclose(f); }
+    int mode = 3, ms = 2500; FILE *f = fopen(CRM_MODE_FILE, "r");
+    if (f) { int m, w; if (fscanf(f, "%d", &m) == 1 && m >= 0 && m <= 3) { mode = m; if (fscanf(f, "%d", &w) == 1 && w >= 200 && w <= 60000) ms = w; } fclose(f); }
     else if ((f = fopen(CRM_MODE_FILE, "w"))) {
-        fprintf(f, "3\n# Combat Ready Mandy: what happens when you change clothes in the game's wardrobe (first number, read at every game launch)\n"
-                   "# 0 = fix-up right away and again 24 frames later\n# 1 = no fix-up at all (the game's own wardrobe)\n"
-                   "# 2 = fix-up only when part of Mandy's look or the clothes you picked is missing\n# 3 = one fix-up, 24 frames later, once the game's own change has landed\n");
+        fprintf(f, "3 2500\n# Combat Ready Mandy: what happens when you change clothes in the game's wardrobe (read at every game launch)\n"
+                   "# first number = mode: 0 = fix-up right away and again later, 1 = no fix-up at all (the game's own wardrobe),\n"
+                   "#   2 = fix-up only when part of Mandy's look or the clothes you picked is missing, 3 = one fix-up once the game's own change has landed\n"
+                   "# second number = how many milliseconds mode 3 (and the later pass of mode 0) waits after the last wardrobe request, 200..60000\n");
         fclose(f);
     }
-    uint32_t m32 = (uint32_t)mode;
-    if (!phys_rw(g_base + 0xE80A538u, &m32, 4, 1)) lg("Combat Ready Mandy: wardrobe fix-up mode %d (" CRM_MODE_FILE ")", mode);
+    uint32_t tpm = tsc_per_ms(), m32 = (uint32_t)mode, w32 = (uint32_t)ms;
+    if (!phys_rw(g_base + 0xE80A538u, &m32, 4, 1) && !phys_rw(g_base + 0xE80A53Cu, &tpm, 4, 1) && !phys_rw(g_base + 0xE80A540u, &w32, 4, 1))
+        lg("Combat Ready Mandy: wardrobe fix-up mode %d, wait %d ms%s (" CRM_MODE_FILE ")", mode, ms, tpm ? "" : " (no TSC rate: counted in script frames)");
 }
 static void own_tick(void) {
     static int last_n = -1;
@@ -2910,7 +2919,7 @@ static void crm_tick(void) {
           if (nlog2++ < 200 && !phys_rw(g_base + CRM_ST + 628, d, sizeof d, 0)) {
               uint32_t n = d[0] > 63 ? 63 : d[0], m = 0; char b[400]; int o = 0; b[0] = 0;
               for (uint32_t i = 0; i < n; i++) if (d[2 + 2 * i] != 0x44e21c90u) { m++; if (m <= 12 && o < 360) o += snprintf(b + o, sizeof b - (size_t)o, " %08x:%08x", d[1 + 2 * i], d[2 + 2 * i]); }
-              lg("Mandy wardrobe request #%u: type %u, %u items, %u set:%s", ta[1], ta[0], d[0], m, b);
+              lg("Mandy wardrobe request #%u: type %u, %u items, %u set:%s  [%lld ms]", ta[1], ta[0], d[0], m, b, (long long)now_ms());
           }
       } }
     uint8_t s[104]; if (phys_rw(g_base + CRM_ST, s, sizeof s, 0)) return;
@@ -2923,7 +2932,7 @@ static void crm_tick(void) {
     if (nlog++ >= 400) return;
     { uint32_t q[6]; memcpy(q, s + 80, 24);   /* last fix-up: R items, K items, R=L, R=K, R differs from L (picks), picked in the request */
       static uint32_t pq[6]; if (memcmp(q, pq, 24)) { memcpy(pq, q, 24); lg("Mandy fix-up look: current %u, Mandy %u | current equals Lucia's %u, equals Mandy's %u, differs from Lucia's %u | request picks %u", q[0], q[1], q[2], q[3], q[4], q[5]); } }
-    lg("Mandy state: stage %u swaps %u retries %u done %u swapped-once %u polluted %u saved-request %u flag %u | wardrobe type6 seen %u, remembered %u, fix-up runs %u, fix-up result %u | dressed ped %llx", s[13], s[14], s[15], s[37], s[38], s[39], o3 != 0, s[33] != 0, t6, rem, s9, res, (unsigned long long)ped);
+    lg("Mandy state: stage %u swaps %u retries %u done %u swapped-once %u polluted %u saved-request %u flag %u | wardrobe type6 seen %u, remembered %u, fix-up runs %u, fix-up result %u | dressed ped %llx  [%lld ms]", s[13], s[14], s[15], s[37], s[38], s[39], o3 != 0, s[33] != 0, t6, rem, s9, res, (unsigned long long)ped, (long long)now_ms());
     (void)o0;
     /* the on-screen Mandy messages of 1.9.9g..l are gone (the wardrobe fix-up works); payload.log keeps the "Mandy state" lines */
 }
