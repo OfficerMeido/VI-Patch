@@ -48,7 +48,7 @@
 #include "patches.h"
 #endif
 
-#define VERSION   "1.9.9q"
+#define VERSION   "1.9.9s"
 #define DIR_      "/data/vi-patch"
 #define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
@@ -170,6 +170,7 @@ static void load_config(int n) {
                        "# Radio: music in /data/vi-patch/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
                        "# Color filter: Color Filter and Filter Strength rows in the VI-PATCH tab (colorfilter.txt).\n"
                        "# No criminal profile: crimes no longer lower your criminal profile; it always shows Professional.\n"
+                       "# Weapons anywhere: draw, aim and fire anywhere, also in the house area and inside buildings; you can shoot any NPC.\n"
                        "# Explosion dismemberment: every explosion near a person blows arms, legs and heads off (also dead bodies).\n"
                        "# Breast settings: the five Breast rows (Cosmetic Volume, Spacing, Height, Volume, Lift) in the VI-PATCH tab > Body. Needs Unlock hidden settings.\n"
                        "# Mandy outfits & hair: the Mandy Outfit and Mandy Hair Style rows in the VI-PATCH tab > Mandy (the ready outfits of the Leonida loader). Needs Unlock hidden settings.\n"
@@ -2955,6 +2956,1090 @@ static void fov_tick(void) {
 /* game running: follow fov.txt until the game closes. The view cave is checked every 5 s; values are
    written only while the FOV group bytes are exactly ours (our group, or the XML FOV / Ultrawide v0.4 entries).
    Any other content there (e.g. the v1 slider test cave) = nothing is written. */
+
+/* ------------------------------------------------------------ Weapon trace (diagnostic, payload only, opt-in)
+   Finds which script native blocks weapons in some places. On only while /data/vi-patch/weapontrace.on exists.
+   asm/weapontrace.asm (own block 0xE820000) is entered from the game's recursive lock 0x1050: its 9-byte instruction at
+   0x1069 (mov rax, fs:[0]) becomes jmp + 4 nop, written while the game is stopped (no thread can see half a jump).
+   Every lock of the script mutex 0xE6B6F10 (all native handlers take it first) counts its return address in a table
+   at 0xE821000 (8192 x {u32 rva, u32 count}). Every 2 s the payload writes the counts that changed to
+   /data/vi-patch/weapontrace.log. L3 + R3 writes a MARK line (and a notification), so the log shows where the
+   player stood: the natives that only run in the blocked place are the ones to look at. */
+#define WT_FLAG  DIR_ "/weapontrace.on"
+#define WT_LOG   DIR_ "/nativetrace.log"
+#define WT_CAVE  0xE820000u
+#define WT_S     0xE820200u                  /* u32 enable, u32 used, u32 sig used */
+#define WT_WL    0xE831000u                  /* 1024 x u32 whitelisted return rvas (argument capture) */
+#define WT_SIG   0xE832000u                  /* 512 x 64 B {u32 rva, u32 argc, u64 a[4], u32 count} */
+#define WT_TAB   0xE821000u
+#define WT_N     8192
+#define WT_SITE  0xF954CCu
+static const char WT_HEX[] = "4489acc80cf7ffff833df1010000000f8452010000eb544c8d15e2ff7df14d89e34d29d34589da4489d069c0b179379ec1e8134c8d1dc60f0000453914c3742641833cc3007409ffc025ff1f0000ebea813daa01000070170000730fff05a2010000458914c341ff44c3044c8b174531db31c04d85d2741d418b420848c1e020458b1a4c09d8458b5a1849c1e320418b4a104909cb50415341ffd4415941584c8d155aff7df14c89e64c29d689f069c0b179379ec1e8164c8d15420f010041393482741441833c82000f8493000000ffc025ff030000ebe64489ea4c8b8548fbffff89f069c0b179379e89d169c977caeb8531c8c1e8164c8d15021f010089c1c1e1054139340a750e4139540a0475074d39440a08743041833c0a007409ffc025ff030000ebd7813dd700000084030000732fff05cf0000004189340a4189540a044d89440a084c8b9d90fbffff31d24d85db7403418b134189540a1041ff440a18e9705377f241ffd4e9685377f2";   /* asm/nativeval.asm */
+static const uint8_t WT_ORIG[11] = { 0x44, 0x89, 0xac, 0xc8, 0x0c, 0xf7, 0xff, 0xff, 0x41, 0xff, 0xd4 };   /* mov [rax+rcx*8-0x8f4], r13d / call r12 (script VM native call) */
+static const uint8_t WT_JMP[11] = { 0xe9, 0x2f, 0xab, 0x88, 0x0d, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };   /* jmp 0xE820000 */
+static const uint32_t WT_WLR[] = {0x460b340,0x460b3a0,0x6aedc40,0x6b15a90,0x6b21e00,0x6b2aa10,0x6b2c340,0x6b5adf0,0x6b5e3a0,0x6b62e80,0x6b70f30,0x6b7a500,0x6b7a680,0x6b7eba0,0x6b88760,0x6b8b430,0x6b8b570,0x6b8e330,0x6b8e390,0x6b96240,0x6b9d2a0,0x6bac440,0x6bacab0,0x6bace70,0x6baf880,0x6bb00d0,0x6bb1af0,0x6bb1fb0,0x6bc3000,0x6bc34e0,0x6bc3ba0,0x6bc4840,0x6bca740,0x6be1040,0x6be13c0,0x6be1420,0x6be1680,0x6be16e0,0x6be1a40,0x6be3ee0,0x6be4140,0x6be4730,0x6be5510,0x6be5910,0x6be5bf0,0x6be5c50,0x6be6260,0x6be65f0,0x6be88c0,0x6be8d30,0x6beb350,0x6beb620,0x6beb920,0x6bec1c0,0x6bec3f0,0x6bec500,0x6bec900,0x6bee090,0x6bee300,0x6beeba0,0x6bf03d0,0x6bf07b0,0x6bf1220,0x6bf12a0,0x6bf3380,0x6bf4d90,0x6bf5550,0x6bf56a0,0x6bf62f0,0x6bf8960,0x6bf8d00,0x6c1fa40,0x6c21e00,0x6c32120,0x6c33230,0x6c33430,0x6c33d40,0x6c44b90,0x6c53e40,0x6c54380,0x6c58aa0,0x6c5ede0,0x6c60310,0x6c608e0,0x6c65cb0,0x6c67250,0x6c68a60,0x6c69ae0,0x6c739d0,0x6c9e950,0x6c9ebd0,0x6ca0210,0x6ca1480,0x6ca4220,0x6ca4a00,0x6cae820,0x6cb3660,0x6cc4ac0,0x6cc6210,0x6cc65f0,0x6cc6c90,0x6d31b30,0x6d34610,0x6d4e330,0x6d52480,0x6d56220,0x6d56a70,0x6d57840,0x6d57ca0,0x6d57e30,0x6d61630,0x6d617c0,0x6d61a70,0x6d61ad0,0x6d66630,0x6d731e0,0x6d742e0,0x6d77200,0x6d781c0,0x6d7a930,0x6d7b4e0,0x6d7c3e0,0x6d7c560,0x6d7c5d0,0x6d7ccc0,0x6d7d1f0,0x6d7e250,0x6d7e410,0x6d7e920,0x6d7ea00,0x6d7f6f0,0x6d7f800,0x6d80870,0x6d81570,0x6d825b0,0x6d84710,0x6d88130,0x6d89450,0x6d89af0,0x6d8b610,0x6d8bb30,0x6d8c960,0x6d8cff0,0x6d8d560,0x6d8dbd0,0x6d8e060,0x6d90ef0,0x6d91010,0x6d996f0,0x6d9d7c0,0x6d9fe20,0x6da58d0,0x6dafae0,0x6dcb7e0,0x6dcdba0,0x6dcec00,0x6dcede0,0x6dcf320,0x6dd02e0,0x6dd2f20,0x6dd33b0,0x6dec040,0x6dec470,0x8707400,0x8707440,0x8b4d6c0,0x8b4da10,0x8b4e0b0,0x8b4e400,0x8b4e750,0x8bc6150};   /* natives the scripts call around weapon wheel use (value trace 2026-12-08) */
+#define BR_CAVE  0xE820400u
+#define BR_TAB   0xE821000u                  /* 8192 x {u32 key, u32 count}, key = operand offset << 1 | taken */
+static const char BR_HEX[] = "415041525051524989d24989c0488b8548fbffff833dfdfdffff00747f31d2483b05eafdffff740eba00000080483b05ecfdffff75664c2b80e80000005231c94983fa04740b4983fa017405b9010000005a67428d0c4109ca89d069c0b179379ec1e8134c8d15950b0000413914c2742641833cc2007409ffc025ff1f0000ebea813d91fdffff581b0000730fff0589fdffff418914c241ff44c2045a5958415a41584901d34c8d4c1002e93de976f2cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc415041525051524989ca4989d0488b8548fbffff833dfdfcffff00747f31d2483b05eafcffff740eba00000080483b05ecfcffff75664c2b80e80000005231c94983fa04740b4983fa017405b9010000005a67428d0c4109ca89d069c0b179379ec1e8134c8d15950a0000413914c2742641833cc2007409ffc025ff1f0000ebea813d91fcffff581b0000730fff0589fcffff418914c241ff44c2045a5958415a41584901cb4c8d4c0a02e93de876f2cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc415041525051524989ca4989c0488b8548fbffff833dfdfbffff00747f31d2483b05eafbffff740eba00000080483b05ecfbffff75664c2b80e80000005231c94983fa04740b4983fa017405b9010000005a67428d0c4109ca89d069c0b179379ec1e8134c8d1595090000413914c2742641833cc2007409ffc025ff1f0000ebea813d91fbffff581b0000730fff0589fbffff418914c241ff44c2045a5958415a41584901cb4c8d4c0802e93de776f2cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc415041525051524989ca4d89d889c1488b8548fbffff833dfbfaffff000f848100000031d2483b05e4faffff740eba00000080483b05e6faffff75684c2b80e80000004409c289d04431d069c0b179379ec1e8164c8d05a59801004189c141c1e1044339140875074739540804742b43833c08007409ffc025ff030000ebdc813d9ffaffff840300007319ff0597faffff43891408478954080443894c080c43ff4408085a5958415a41584d8d4c0b024901cbe935e676f2";   /* asm/branchtrace.asm */
+static const struct { uint32_t site; uint8_t orig[13]; uint8_t jmp[13]; } BR_SITE[6] = {
+    { 0xF960AC, { 0x49, 0x01, 0xd3, 0x4c, 0x8d, 0x4c, 0x10, 0x02, 0xe9, 0x34, 0x8d, 0xff, 0xff }, { 0xe9, 0x4f, 0xa3, 0x88, 0x0d, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 } },
+    { 0xF902C1, { 0x49, 0x01, 0xcb, 0x4c, 0x8d, 0x4c, 0x0a, 0x02, 0xe9, 0x1f, 0xeb, 0xff, 0xff }, { 0xe9, 0x3a, 0x02, 0x89, 0x0d, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 } },
+    { 0xF94497, { 0x49, 0x01, 0xcb, 0x4c, 0x8d, 0x4c, 0x08, 0x02, 0xe9, 0x49, 0xa9, 0xff, 0xff }, { 0xe9, 0x64, 0xc1, 0x88, 0x0d, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 } },
+    { 0xF92EEC, { 0x4d, 0x8d, 0x4c, 0x0b, 0x02, 0x49, 0x01, 0xcb, 0xe9, 0xf4, 0xbe, 0xff, 0xff }, { 0xe9, 0x0f, 0xd8, 0x88, 0x0d, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 } },
+    { 0xF950C4, { 0x48, 0x8b, 0x85, 0x70, 0xfb, 0xff, 0xff, 0x0f, 0xb6, 0xd2, 0x4d, 0x89, 0xd9 }, { 0xe9, 0x37, 0xb7, 0x88, 0x0d, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 } }   /* byte-field read: request-flag struct pointer */,
+    { 0xF9045E, { 0x48, 0x8b, 0xb5, 0x68, 0xfb, 0xff, 0xff, 0x0f, 0xb6, 0xd2, 0x4d, 0x89, 0xd9 }, { 0xe9, 0x9d, 0x05, 0x89, 0x0d, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 } }   /* dword field of local 0: flag word of the bit-test helper */
+};
+static const char FC_HEX[] = "488bb568fbffff0fb6d24d89d950415041524c8b8548fbffff4c3b05f0f7ffff0f85b20000004d89da4d2b90e80000004181fae59710000f859b00000051524151488b46484c8b48c8488b4010488b0048890511f8ffffff0513f8ffff8b50084d89ca4931c24c89d148c1e9044931ca4569d2b179379e41c1ea184c8d057ed501004489d1c1e1054d390c0875074939440808742e49833c0800740c41ffc24181e2ff000000ebda813dc2f7fffff00000007320ff05baf7ffff4d890c0849894408084109540810f7d2410954081441ff44081841595a59415a415858e989f976f2";   /* asm/flagcap.asm (0xE820A00) */
+static const uint8_t EC_JMP[15] = { 0xe9, 0x13, 0x08, 0x89, 0x0d, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
+static const char EC_HEX[] = "488b9d68fbffff89d14989d7e81e000000e9ac0377f24c8bad68fbffff0fb6caba01000000e805000000e9def776f29c50515241504152833d3af7ffff000f84ce0100004c8b8548fbffff4c89d8492b80e800000083e80225ffffff0049c1e8144181e0ff00000041c1e0184409c089c269c0b179379ec1e8134c8d157f040000413914c2742641833cc2007409ffc025ff1f0000ebea813ddbf6ffff581b0000730fff05d3f6ffff418914c241ff44c20489d025ffffff003dfcb71c000f85910000005356ff05ccf6ffff4889eb31c9488d35c8f6ffff488b4308488904ce488b034839d876164c8d83000010004c39c0730a4889c3ffc183f90c72da488b051bf7ffff4889052cf7ffff488b0515f7ffff48890526f7ffff488b050ff7ffff48890520f7ffff488b35f9f6ffff4885f67418488d1dc501000031c9488b04ce488904cbffc183f92972f15e5b89d025ffffff005289c269c0b179379ec1e8174c8d159893010041391482741641833c82007409ffc025ff010000ebea5ae98e0000005a488b8568fbffff488b4048488b48d04c8b40c84885c974754c2b81e80000004181e0ffffff0048c1e91481e1ff000000c1e1184109c889d04431c069c0b179379ec1e8174c8d15309b010089c1c1e1044139140a75074539440a04742b41833c0a007409ffc025ff010000ebde813d90f5ffffe00100007314ff0588f5ffff4189140a4589440a0441ff440a08415a41585a59589dc3";   /* asm/calltrace.asm (0xE820B00) */
+static const uint32_t CT_WL2[] = { 0x3cc, 0x4b2, 0x4cf, 0x1f06, 0x2209, 0x22f9, 0x264c, 0x883a, 0xd9f3, 0xefba, 0xf17b, 0xf98a, 0xff9e, 0x10065, 0x111a0, 0x11203, 0x113a3, 0x2a536, 0x2ac50, 0x2e8d2, 0x403fb, 0x40411, 0x46460, 0x465d8, 0x576d8, 0x57752, 0x5de64, 0x613ed, 0x614c7, 0x614e4, 0x61b48, 0x6e5bd, 0x6f0f0, 0x6f100, 0x6f2cf, 0x6f2d8, 0x6f2e4, 0x78695, 0x78fb0, 0x7902a, 0x7a40a, 0x82405, 0x8244d, 0x82a82, 0x89d3f, 0x8fa1f, 0x9061d, 0x9c391, 0x9c8ae, 0x9ef8b, 0xa2759, 0xc2dd6, 0xc9963, 0xc9bf5, 0xc9ec5, 0xca3c8, 0xd8809, 0xe6717, 0xe671f, 0xe6738, 0xf3dd7, 0x10df42, 0x12ee50, 0x12ef8a, 0x14fffa, 0x15701e, 0x16097a, 0x169922, 0x169d02, 0x169f39, 0x17fbf0, 0x17fc81, 0x180bb8, 0x180ca1, 0x181031, 0x183721, 0x184ab9, 0x199d50, 0x19db49, 0x1ab725, 0x1ae107, 0x1cb7fc, 0x1d5b60, 0x1d5bc2, 0x1db052, 0x1db260, 0x1e43ba, 0x2009bb, 0x217218, 0x22905c, 0x229061, 0x2290c7, 0x239943, 0x261a57, 0x27fea6, 0x294fa2, 0x2b3b83, 0x2b3b96, 0x2b8641, 0x2b87c3, 0x2cae84, 0x2e24b8, 0x2eacf7, 0x2eacfe, 0x2ead0c, 0x2ec5db, 0x2eda32, 0x2edb30, 0x2ef4dc, 0x2f7e08, 0x2f9933, 0x2f9949, 0x2f998c, 0x2f99a2, 0x319d22, 0x32ee30, 0x386418, 0x3867fa, 0x38df38, 0x38e2a2, 0x38e7d6, 0x38ed15, 0x3b8b5e, 0x3d3797, 0x3d3a22, 0x427fc2, 0x434e5a, 0x434fae, 0x434ff4, 0x4490c6, 0x449225, 0x449371, 0x462d92, 0x462e5c, 0x462f1b, 0x46619c, 0x466266, 0x4662b4, 0x4662e1, 0x489972, 0x4fed56, 0x4feda3, 0x4ff37d, 0x523e10, 0x523e41, 0x530505, 0x53081d, 0x530921, 0x57e711, 0x58b267, 0x59e549, 0x59eb92, 0x59f322, 0x5b8cab, 0x5b8ee5, 0x5b9398, 0x5b94b5, 0x5b958f, 0x5b9735, 0x5b9792, 0x5fe7bb, 0x5feb11, 0x61037f, 0x61281f, 0x61f627, 0x63f0dd, 0x64661f, 0x659d78, 0x66ebe0, 0x66f0c9, 0x6a0295, 0x6b4c46, 0x6d3d62, 0x6d3efe, 0x6d4094, 0x6d4f6b, 0x6d66fc, 0x71e996, 0x7216b3, 0x721e8d, 0x721f24, 0x72c2a0, 0x75b18b, 0x763971, 0x76f03a, 0x77687a, 0x79cce1, 0x7b3546, 0x7cabf7, 0x7da7d3, 0x7fdd67, 0x81acd7 };   /* functions entered only after outside picks (call trace 2026-12-08) */
+static const char SC_HEX[] = "4c8d1c184c891d9df3ffff4c892d8ef3ffff4d8b93d80000004c891590f3ffffff9418d8000000e9cba226fa";   /* asm/slotcap.asm (0xE820F80) */
+static const char RL_HEX[] = "5051524153450fb6d841c1e3084188cb41c1e3084188d341c1e3084188f38b0ddc16000031c039c873186bd03050488d05cb0000004801c25848393a743bffc0ebe483f9707367ff05b31600006bd130488d05a90000004801c248893a488b475048894208488b078942108b470889421431c08942188942208b8fec00000083e11fb801000000d3e00942188b87c800000089421cff42208b470c8942240fb7874c01000089422844895a2ceb06ff0550160000415b5a5958554889e541574156e912d669f3";   /* asm/reqlog.asm (0xE83C800) */
+static const uint8_t RL_ORIG[8] = { 0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56 };
+static const uint8_t RL_JMP[8] = { 0xe9, 0x2b, 0x29, 0x96, 0x0c, 0x90, 0x90, 0x90 };
+static int rl_hook(void) {                    /* game stopped by the caller */
+    static uint8_t rc[256], z[0x1800]; uint8_t c8[8];
+    int n = hexb(RL_HEX, rc, sizeof rc);
+    if (n <= 0 || phys_rw(g_base + 0x1ED9ED0u, c8, 8, 0)) return -1;
+    if (!memcmp(c8, RL_JMP, 8)) return 1;
+    if (memcmp(c8, RL_ORIG, 8)) return -2;
+    memset(z, 0, sizeof z);
+    if (phys_rw(g_base + 0xE83C900u, z, sizeof z, 1) || phys_rw(g_base + 0xE83C800u, rc, (size_t)n, 1)) return -3;
+    return phys_rw(g_base + 0x1ED9ED0u, (void *)RL_JMP, 8, 1) ? -4 : 0;
+}
+static const char RS_HEX[] = "5051524153f0ff05f40200008b05ee02000089c183e10fc1e1074c8d1ddf0300004901cb49890349897b0849897310488b44240849894318488b442420498943204889ea31c94839e276304889e04805000020004839c27322f6c207751d488b4208498944cb28488b024839d0760c4889c2ffc183f90b72cdeb1049c744cb2800000000ffc183f90b72f0415b5a595841fe8170030000e921c83af9";   /* asm/reqstack.asm (0xE810000) */
+static const uint8_t RS_JMP[8] = { 0xe9, 0x45, 0x37, 0xc5, 0x06, 0x90, 0x90, 0x90 };
+static int rs_hook(void) {                    /* game stopped by the caller: fire-request increment 0x7BBC8B6 */
+    static uint8_t rc[256], z[0x1000]; uint8_t c7[7];
+    static const uint8_t O7[7] = { 0x41, 0xfe, 0x81, 0x70, 0x03, 0x00, 0x00 };
+    int n = hexb(RS_HEX, rc, sizeof rc);
+    if (n <= 0 || phys_rw(g_base + 0x7BBC8B6u, c7, 7, 0)) return -1;
+    if (!memcmp(c7, RS_JMP, 7)) return 1;
+    if (memcmp(c7, O7, 7)) return -2;
+    memset(z, 0, sizeof z);
+    if (phys_rw(g_base + 0xE810300u, z, 0xD00, 1) || phys_rw(g_base + 0xE810000u, rc, (size_t)n, 1)) return -3;
+    return phys_rw(g_base + 0x7BBC8B6u, (void *)RS_JMP, 7, 1) ? -4 : 0;
+}
+static const char NP_HEX[] = "f0ff05f9feffff554889e54157e9448357f8f0ff05ebfeffff498b068bbb9c000000e9b48357f8f0ff05dafeffff4c8b78184d85ffe9e78357f8f0ff05cbfeffff498b57108b7260e9298457f8f0ff05bcfeffff4c8b64c220e9c18657f8f0ff05affeffff4c89e74c89fee9d48657f8f0ff05a1feffff8b053ba54cffe9d58657f8f0ff0593feffff4531f683bd68ffffff00e9178757f8f0ff0581feffff488dbd70ffffffe9898757f8f0ff0572feffff554889e54157e9f9a75cf8f0ff0564feffff554889e54157e997466bf3f0ff0556feffff554889e54157e91502d2f4f0ff0548feffff554889e54157e983382cf3f0ff053afeffff554889e54157e9b13e2cf3f0ff052cfeffff554889e54157e90f7d6cf3f0ff051efeffffc4c17c1006e999466bf3f0ff0511feffff4d8b6618488d75c0e9c1466bf3f0ff0501feffffc4c17c1006e9e3466bf3f0ff05f4fdffff4d8b4618488d85d0fcffffe924486bf3f0ff05e1fdffff488b3b488d75a0e93c486bf3f0ff05d2fdffff554889e54157e90d4f7cf5f0ff05c4fdffff498b4500488b4008e9374f7cf5f0ff05b4fdffff8b43288905b3fdffff448935b0fdffffffc8e979537cf5f0ff059afdffff488bbd38feffffe972537cf5";   /* asm/nativeprobe.asm (0xE811100), counters 0xE811000 */
+static const struct { uint32_t a; int n; const char *orig, *jmp; } NP[] = {
+    { 0x6D89450u, 6, "554889e54157", "e9ab7ca80790" },   /* native entry */
+    { 0x6D894D2u, 9, "498b068bbb9c000000", "e93b7ca80790909090" },   /* entity ok */
+    { 0x6D8951Au, 7, "4c8b78184d85ff", "e9087ca8079090" },   /* 1adff60 ok */
+    { 0x6D8956Fu, 7, "498b57108b7260", "e9c67ba8079090" },   /* name ok */
+    { 0x6D8981Au, 5, "4c8b64c220", "e92e79a807" },   /* table hit */
+    { 0x6D8983Eu, 6, "4c89e74c89fe", "e91b79a80790" },   /* type ok */
+    { 0x6D89851u, 6, "8b05611ef506", "e91a79a80790" },   /* 1ec1100 ok */
+    { 0x6D898A5u, 10, "4531f683bd68ffffff00", "e9d878a8079090909090" },   /* call 6ddb9b0 */
+    { 0x6D8992Du, 7, "488dbd70ffffff", "e96678a8079090" },   /* existing: skip */
+    { 0x6DDB9B0u, 6, "554889e54157", "e9f657a30790" },   /* 6ddb9b0 */
+    { 0x1EC5860u, 6, "554889e54157", "e958b9940c90" },   /* 1ec5860 */
+    { 0x35313F0u, 6, "554889e54157", "e9dafd2d0b90" },   /* 35313f0 */
+    { 0x1AD4A70u, 6, "554889e54157", "e96cc7d30c90" },   /* 1ad4a70 */
+    { 0x1AD50B0u, 6, "554889e54157", "e93ec1d30c90" },   /* 1ad50b0 */
+    { 0x1ED8F20u, 6, "554889e54157", "e9e082930c90" },   /* 1ed8f20 */
+    { 0x1EC58BCu, 5, "c4c17c1006", "e956b9940c" },   /* 1add240 true */
+    { 0x1EC58F5u, 8, "4d8b6618488d75c0", "e92eb9940c909090" },   /* 1add240 false */
+    { 0x1EC592Bu, 5, "c4c17c1006", "e90cb9940c" },   /* 3fd6190 true */
+    { 0x1EC5A7Du, 11, "4d8b4618488d85d0fcffff", "e9cbb7940c909090909090" },   /* call 3530ad0 */
+    { 0x1EC5AACu, 7, "488b3b488d75a0", "e9b3b7940c9090" },   /* 3530ad0 true */
+    { 0x3FD6190u, 6, "554889e54157", "e9e2b0830a90" },   /* 3fd6190 entry */
+    { 0x3FD61CCu, 8, "498b4500488b4008", "e9b8b0830a909090" },   /* 3530910 true */
+    { 0x3FD662Fu, 5, "8b4328ffc8", "e969ac830a" },   /* status decision */
+    { 0x3FD6639u, 7, "488bbd38feffff", "e97dac830a9090" },   /* call 1ebe520 */
+};
+static int np_hook(void) {                    /* game stopped by the caller; returns probes hooked */
+    static uint8_t c[512], z[128]; uint8_t o[16], w[16], cur[16]; int k = 0;
+    int n = hexb(NP_HEX, c, sizeof c);
+    if (n <= 0) return -1;
+    for (size_t i = 0; i < sizeof NP / sizeof NP[0]; i++) {
+        hexb(NP[i].orig, o, 16); hexb(NP[i].jmp, w, 16);
+        if (phys_rw(g_base + NP[i].a, cur, (size_t)NP[i].n, 0)) return -2;
+        if (!memcmp(cur, w, (size_t)NP[i].n)) continue;
+        if (memcmp(cur, o, (size_t)NP[i].n)) return -3 - (int)i;
+    }
+    memset(z, 0, sizeof z);
+    if (phys_rw(g_base + 0xE811000u, z, sizeof z, 1) || phys_rw(g_base + 0xE811100u, c, (size_t)n, 1)) return -30;
+    for (size_t i = 0; i < sizeof NP / sizeof NP[0]; i++) {
+        hexb(NP[i].jmp, w, 16);
+        if (!phys_rw(g_base + NP[i].a, w, (size_t)NP[i].n, 1)) k++;
+    }
+    return k;
+}
+static const char NC_HEX[] = "5052488d05f7eb7ef14d89e24929c24569dab179379e41c1eb14488d05df0b0000428b14d84439d2742685d2740c41ffc34181e3ff0f0000ebe7813dbc030000b80b0000730fff05b4030000468914d842ff44d8045a584489acc80cf7ffffe9a4eb0000";   /* asm/nativecount.asm (0xE811400), table 0xE812000 */
+static int nc_hook(void) {                    /* game stopped by the caller */
+    static uint8_t c[128], z[0x8000]; uint8_t cur[8];
+    static const uint8_t MOV8[8] = { 0x44, 0x89, 0xac, 0xc8, 0x0c, 0xf7, 0xff, 0xff }, J8[8] = { 0xe9, 0xfb, 0x13, 0xff, 0xff, 0x90, 0x90, 0x90 };
+    int n = hexb(NC_HEX, c, sizeof c);
+    if (n <= 0 || phys_rw(g_base + 0xE820000u, cur, 8, 0)) return -1;
+    if (!memcmp(cur, J8, 8)) return 1;
+    if (memcmp(cur, MOV8, 8)) return -2;
+    memset(z, 0, sizeof z);
+    if (phys_rw(g_base + 0xE812000u, z, sizeof z, 1) || phys_rw(g_base + 0xE811800u, z, 8, 1) || phys_rw(g_base + 0xE811400u, c, (size_t)n, 1)) return -3;
+    return phys_rw(g_base + 0xE820000u, (void *)J8, 8, 1) ? -4 : 0;
+}
+static const char RC_HEX[] = "4883ec08e8480000004883c4084c8b1c244531d2e9c50000004883ec08e83a0000004883c4084c8b1c2441ba01000000e9a90000004883ec08e8290000004883c4084c8b1c2441ba02000000e98d000000554889e54157e9caca6af3554889e54157e99ff66af3554889e54157e9340e8cf34883ec08e8100000004883c4084c8b1c2441ba03000000eb53554889e54157e9200b6bf34883ec08e8100000004883c4084c8b1c2441ba04000000eb2f554889e54157e90c526bf34883ec08e8100000004883c4084c8b1c2441ba05000000eb0b554889e54157e9883801f35152488d0d19e57ef14929cb4489d1c1e11c4131cb4169cbb179379ec1e917488d15fc8400004989ca49c1e2044901d245391a742541833a00740affc181e1ff010000ebe1813dd3030000900100007326ff05cb03000045891a4489d9c1e91c83f902740484c0eb034885c00f95c10fb6c941ff448a044489d9c1e91c85c9750b833d9e030000007402b0015a59c3";   /* asm/rulecap.asm (0xE811A00), table 0xE81A000 */
+static const struct { uint32_t a; const char *jmp; } RC_S[] = {
+    { 0x1EBE520u, "e9db34950c90" },
+    { 0x1EC1100u, "e91409950c90" },
+    { 0x20D28A0u, "e990f1730c90" },
+    { 0x1EC25B0u, "e9bdf4940c90" },
+    { 0x1EC6CC0u, "e9d1ad940c90" },
+    { 0x1825360u, "e955c7fe0c90" },
+};
+static int nf_set(int on) {                   /* game stopped by the caller: 0x2869A97 jne (comp1078+0xCB1 bit 3 "firing disabled") -> nop */
+    static const uint8_t O6[6] = { 0x0f, 0x85, 0xab, 0x0b, 0x00, 0x00 }, N6[6] = { 0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00 };
+    uint8_t cur[6];
+    if (phys_rw(g_base + 0x2869A97u, cur, 6, 0)) return -1;
+    if (memcmp(cur, O6, 6) && memcmp(cur, N6, 6)) return -2;
+    return phys_rw(g_base + 0x2869A97u, (void *)(on ? N6 : O6), 6, 1) ? -3 : 1;
+}
+static int tc_set(int on) {                   /* game stopped by the caller: 0xD4E860 shot-cycle condition -> yes for the player */
+    static const char TC_HEX[] = "488b4708483b05d5c34bff750af0ff0528000000b001c3488b07488b4050ffe0";   /* asm/shotcycle.asm (0xE81F8D0) */
+    static const uint8_t O9[9] = { 0x48, 0x8b, 0x07, 0x48, 0x8b, 0x40, 0x50, 0xff, 0xe0 }, J9[9] = { 0xe9, 0x6b, 0x10, 0xad, 0x0d, 0x90, 0x90, 0x90, 0x90 };
+    uint8_t c[64], cur[9]; int n = hexb(TC_HEX, c, sizeof c);
+    if (n <= 0 || phys_rw(g_base + 0xD4E860u, cur, 9, 0)) return -1;
+    if (memcmp(cur, O9, 9) && memcmp(cur, J9, 9)) return -2;
+    if (on && memcmp(cur, J9, 9)) {
+        uint32_t z = 0;
+        if (phys_rw(g_base + 0xE81F8D0u, c, (size_t)n, 1) || phys_rw(g_base + 0xE81F90Cu, &z, 4, 1)) return -3;
+    }
+    return phys_rw(g_base + 0xD4E860u, (void *)(on ? J9 : O9), 9, 1) ? -4 : 1;
+}
+static int fg_set(int on) {                   /* game stopped by the caller: 0xA37A40 shot-blocked check -> no for the player */
+    static const char FG_HEX[] = "488b4708483b0505c44bff750af0ff055400000031c0c3554889e54157e9848121f2";   /* asm/shotgate.asm (0xE81F8A0) */
+    static const uint8_t O6[6] = { 0x55, 0x48, 0x89, 0xe5, 0x41, 0x57 }, J6[6] = { 0xe9, 0x5b, 0x7e, 0xde, 0x0d, 0x90 };
+    uint8_t c[64], cur[6]; int n = hexb(FG_HEX, c, sizeof c);
+    if (n <= 0 || phys_rw(g_base + 0xA37A40u, cur, 6, 0)) return -1;
+    if (memcmp(cur, O6, 6) && memcmp(cur, J6, 6)) return -2;
+    if (on && memcmp(cur, J6, 6)) {
+        uint32_t z = 0;
+        if (phys_rw(g_base + 0xE81F8A0u, c, (size_t)n, 1) || phys_rw(g_base + 0xE81F908u, &z, 4, 1)) return -3;
+    }
+    return phys_rw(g_base + 0xA37A40u, (void *)(on ? J6 : O6), 6, 1) ? -4 : 1;
+}
+static int rdy_set(int on) {                  /* game stopped by the caller: 0x2C55F13 movb $1,0x15F3(%rax) (weapon not ready) */
+    static const uint8_t O7[7] = { 0xc6, 0x80, 0xf3, 0x15, 0x00, 0x00, 0x01 }, N7[7] = { 0x0f, 0x1f, 0x80, 0x00, 0x00, 0x00, 0x00 };
+    uint8_t cur[7];
+    if (phys_rw(g_base + 0x2C55F13u, cur, 7, 0)) return -1;
+    if (memcmp(cur, O7, 7) && memcmp(cur, N7, 7)) return -2;
+    return phys_rw(g_base + 0x2C55F13u, (void *)(on ? N7 : O7), 7, 1) ? -3 : 1;
+}
+static int wal_set(int on) {                  /* game stopped by the caller: 0x1ECD710 weapon-type filter -> yes for the player */
+    static const char WAL_HEX[] = "575650488b0566c44bff4885c0742c8bb89c000000e8269085f14885c0741c488b8050100000483b442410750e4883c418f0ff058c000000b001c3585e5f8b8e90000000e98dde6af3";   /* asm/weapallowed.asm (0xE81F840) */
+    static const uint8_t O6[6] = { 0x8b, 0x8e, 0x90, 0x00, 0x00, 0x00 }, J6[6] = { 0xe9, 0x2b, 0x21, 0x95, 0x0c, 0x90 };
+    uint8_t c[96], cur[6]; int n = hexb(WAL_HEX, c, sizeof c);
+    if (n <= 0 || phys_rw(g_base + 0x1ECD710u, cur, 6, 0)) return -1;
+    if (memcmp(cur, O6, 6) && memcmp(cur, J6, 6)) return -2;
+    if (on && memcmp(cur, J6, 6)) {
+        uint32_t z = 0;
+        if (phys_rw(g_base + 0xE81F840u, c, (size_t)n, 1) || phys_rw(g_base + 0xE81F904u, &z, 4, 1)) return -3;
+    }
+    return phys_rw(g_base + 0x1ECD710u, (void *)(on ? J6 : O6), 6, 1) ? -4 : 1;
+}
+static int lk_set(int on) {                   /* game stopped by the caller: 0x2C55CA7 movb $1,0x15F2(%rax) (lock-on target protected) */
+    static const uint8_t O7[7] = { 0xc6, 0x80, 0xf2, 0x15, 0x00, 0x00, 0x01 }, N7[7] = { 0x0f, 0x1f, 0x80, 0x00, 0x00, 0x00, 0x00 };
+    uint8_t cur[7];
+    if (phys_rw(g_base + 0x2C55CA7u, cur, 7, 0)) return -1;
+    if (memcmp(cur, O7, 7) && memcmp(cur, N7, 7)) return -2;
+    return phys_rw(g_base + 0x2C55CA7u, (void *)(on ? N7 : O7), 7, 1) ? -3 : 1;
+}
+static int atk_set(int on) {                  /* game stopped by the caller: 0x2C48330 "may A attack B" -> yes when A is the player */
+    static const char ATK_HEX[] = "483b3da9c44bff750df0ff05f0000000b801000000c3554889e54157e9158b42f4";   /* asm/atkplayer.asm (0xE81F800) */
+    static const uint8_t O6[6] = { 0x55, 0x48, 0x89, 0xe5, 0x41, 0x57 }, J6[6] = { 0xe9, 0xcb, 0x74, 0xbd, 0x0b, 0x90 };
+    uint8_t c[64], cur[6]; int n = hexb(ATK_HEX, c, sizeof c);
+    if (n <= 0 || phys_rw(g_base + 0x2C48330u, cur, 6, 0)) return -1;
+    if (memcmp(cur, O6, 6) && memcmp(cur, J6, 6)) return -2;
+    if (on && memcmp(cur, J6, 6)) {
+        uint32_t z = 0;
+        if (phys_rw(g_base + 0xE81F800u, c, (size_t)n, 1) || phys_rw(g_base + 0xE81F900u, &z, 4, 1)) return -3;
+    }
+    return phys_rw(g_base + 0x2C48330u, (void *)(on ? J6 : O6), 6, 1) ? -4 : 1;
+}
+static int df_set(int on) {                   /* game stopped by the caller: 0x2C5001E jne (gun probe hit -> 0x15F0 = 1) */
+    static const uint8_t O6[6] = { 0x0f, 0x85, 0x59, 0x51, 0x00, 0x00 }, N6[6] = { 0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00 };
+    uint8_t cur[6];
+    if (phys_rw(g_base + 0x2C5001Eu, cur, 6, 0)) return -1;
+    if (memcmp(cur, O6, 6) && memcmp(cur, N6, 6)) return -2;
+    return phys_rw(g_base + 0x2C5001Eu, (void *)(on ? N6 : O6), 6, 1) ? -3 : 1;
+}
+static int rc_hook(void) {                    /* game stopped by the caller */
+    static uint8_t c[512], z[0x2000]; uint8_t cur[6], w[6];
+    static const uint8_t P6[6] = { 0x55, 0x48, 0x89, 0xe5, 0x41, 0x57 };
+    int n = hexb(RC_HEX, c, sizeof c), k = 0;
+    if (n <= 0) return -1;
+    for (int i = 0; i < 6; i++) { if (phys_rw(g_base + RC_S[i].a, cur, 6, 0)) return -2; hexb(RC_S[i].jmp, w, 6); if (memcmp(cur, P6, 6) && memcmp(cur, w, 6)) return -3 - i; }
+    memset(z, 0, sizeof z);
+    if (phys_rw(g_base + 0xE81A000u, z, sizeof z, 1) || phys_rw(g_base + 0xE811F00u, z, 8, 1) || phys_rw(g_base + 0xE811A00u, c, (size_t)n, 1)) return -10;
+    { uint32_t one = 1; phys_rw(g_base + 0xE811F04u, &one, 4, 1); }   /* weapon check forced to yes from the start */
+    for (int i = 0; i < 6; i++) { hexb(RC_S[i].jmp, w, 6); if (!phys_rw(g_base + RC_S[i].a, w, 6, 1)) k++; }
+    return k;
+}
+static const char FW_HEX[] = "4889c74989c780b82010000000740d488905fa000000ff05fc000000e96e3fc1f3";   /* asm/firecap.asm (0xE811E00) */
+static int fw_hook(void) {
+    static const uint8_t O6[6] = { 0x48, 0x89, 0xc7, 0x49, 0x89, 0xc7 }, J6[6] = { 0xe9, 0x72, 0xc0, 0x3e, 0x0c, 0x90 };
+    static uint8_t c[64]; uint8_t cur[6], z[16] = { 0 };
+    int n = hexb(FW_HEX, c, sizeof c);
+    if (n <= 0 || phys_rw(g_base + 0x2425D89u, cur, 6, 0)) return -1;
+    if (!memcmp(cur, J6, 6)) return 1;
+    if (memcmp(cur, O6, 6)) return -2;
+    if (phys_rw(g_base + 0xE811F10u, z, 16, 1) || phys_rw(g_base + 0xE811E00u, c, (size_t)n, 1)) return -3;
+    return phys_rw(g_base + 0x2425D89u, (void *)J6, 6, 1) ? -4 : 0;
+}
+static const char FQ_HEX[] = "f0ff05f9070000554889e54157e9348e45f4f0ff05eb070000554889e54157e9623a3bf7f0ff05dd070000554889e54157e9902ad2f3f0ff05cf070000554889e54157e9feaad3f1f0ff05c1070000554889e54157e90caed3f1f0ff05b3070000554889e54157e90addd3f3f0ff05a5070000554889e54157e958405df4f0ff0597070000554889e54157e94699dcf1f0ff0589070000554889e54156e95402f9f2f0ff057b070000554889e54157e9423446f4";   /* asm/fireprobe.asm (0xE81C000), counters 0xE81C800 */
+static const struct { uint32_t a; int n; const char *orig, *jmp; } FPR[] = {
+    { 0x2C74E40u, 6, "554889e54157", "e9bb71ba0b90" },   /* entry */
+    { 0x5BCFA80u, 6, "554889e54157", "e98dc5c40890" },   /* entry */
+    { 0x253EAC0u, 6, "554889e54157", "e95fd52d0c90" },   /* entry */
+    { 0x556B40u, 6, "554889e54157", "e9f1542c0e90" },   /* entry */
+    { 0x556E60u, 6, "554889e54157", "e9e3512c0e90" },   /* entry */
+    { 0x2559D70u, 6, "554889e54157", "e9e5222c0c90" },   /* entry */
+    { 0x2DF00D0u, 6, "554889e54157", "e997bfa20b90" },   /* entry */
+    { 0x5E59D0u, 6, "554889e54157", "e9a966230e90" },   /* entry */
+    { 0x17AC2F0u, 6, "554889e54156", "e99bfd060d90" },   /* entry */
+    { 0x2C7F4F0u, 6, "554889e54157", "e9adcbb90b90" },   /* entry */
+};
+static int fp_hook(void) {
+    static uint8_t c[512], z[64]; uint8_t o[16], w[16], cur[16]; int k = 0;
+    int n = hexb(FQ_HEX, c, sizeof c);
+    if (n <= 0) return -1;
+    for (size_t i = 0; i < sizeof FPR / sizeof FPR[0]; i++) {
+        hexb(FPR[i].orig, o, 16); hexb(FPR[i].jmp, w, 16);
+        if (phys_rw(g_base + FPR[i].a, cur, (size_t)FPR[i].n, 0)) return -2;
+        if (memcmp(cur, w, (size_t)FPR[i].n) && memcmp(cur, o, (size_t)FPR[i].n)) return -3 - (int)i;
+    }
+    memset(z, 0, sizeof z);
+    if (phys_rw(g_base + 0xE81C800u, z, sizeof z, 1) || phys_rw(g_base + 0xE81C000u, c, (size_t)n, 1)) return -30;
+    for (size_t i = 0; i < sizeof FPR / sizeof FPR[0]; i++) { hexb(FPR[i].jmp, w, 16); if (!phys_rw(g_base + FPR[i].a, w, (size_t)FPR[i].n, 1)) k++; }
+    return k;
+}
+static const char WS_HEX[] = "498b9d9801000048891dd2000000e974ca6af3";   /* asm/wsetcap.asm (0xE811E40) */
+static int ws_hook(void) {
+    static const uint8_t O7[7] = { 0x49, 0x8b, 0x9d, 0x98, 0x01, 0x00, 0x00 }, J7[7] = { 0xe9, 0x7b, 0x35, 0x95, 0x0c, 0x90, 0x90 };
+    static uint8_t c[64]; uint8_t cur[7], z[8] = { 0 };
+    int n = hexb(WS_HEX, c, sizeof c);
+    if (n <= 0 || phys_rw(g_base + 0x1EBE8C0u, cur, 7, 0)) return -1;
+    if (!memcmp(cur, J7, 7)) return 1;
+    if (memcmp(cur, O7, 7)) return -2;
+    if (phys_rw(g_base + 0xE811F20u, z, 8, 1) || phys_rw(g_base + 0xE811E40u, c, (size_t)n, 1)) return -3;
+    return phys_rw(g_base + 0x1EBE8C0u, (void *)J7, 7, 1) ? -4 : 0;
+}
+static const char QC_HEX[] = "80bf7003000000740e4c8d9f50f3ffff4c891d99000000808fc400000020e947a53af9";   /* asm/qcap.asm (0xE811E60) */
+static int qc_hook(void) {
+    static const uint8_t O7[7] = { 0x80, 0x8f, 0xc4, 0x00, 0x00, 0x00, 0x20 }, J7[7] = { 0xe9, 0x98, 0x5a, 0xc5, 0x06, 0x90, 0x90 };
+    static uint8_t c[64]; uint8_t cur[7], z[8] = { 0 };
+    int n = hexb(QC_HEX, c, sizeof c);
+    if (n <= 0 || phys_rw(g_base + 0x7BBC3C3u, cur, 7, 0)) return -1;
+    if (!memcmp(cur, J7, 7)) return 1;
+    if (memcmp(cur, O7, 7)) return -2;
+    if (phys_rw(g_base + 0xE811F10u, z, 8, 1) || phys_rw(g_base + 0xE811E60u, c, (size_t)n, 1)) return -3;
+    return phys_rw(g_base + 0x7BBC3C3u, (void *)J7, 7, 1) ? -4 : 0;
+}
+static const char FS3_HEX[] = "41c6857003000001488d6424809c415341524d8d9d700300004c8b15f04effff4981c2201000004d39d3750c41803b007406ff05c80f0000415a415b9d488da42480000000e9e1d06cf2c6877003000001488d6424809c415341524c8d9f700300004c8b15a74effff4981c2201000004d39d3750c41803b007406ff05830f0000415a415b9d488da42480000000e9511207f3c6877003000001488d6424809c415341524c8d9f700300004c8b155e4effff4981c2201000004d39d3750c41803b007406ff053e0f0000415a415b9d488da42480000000e95b4b07f3c6837003000001488d6424809c415341524c8d9b700300004c8b15154effff4981c2201000004d39d3750c41803b007406ff05f90e0000415a415b9d488da42480000000e9b0272df3c6837003000001488d6424809c415341524c8d9b700300004c8b15cc4dffff4981c2201000004d39d3750c41803b007406ff05b40e0000415a415b9d488da42480000000e9815e2df3888370030000488d6424809c415341524c8d9b700300004c8b15844dffff4981c2201000004d39d3750c41803b007406ff05700e0000415a415b9d488da42480000000e9158671f3888670030000488d6424809c415341524c8d9e700300004c8b153c4dffff4981c2201000004d39d3750c41803b007406ff052c0e0000415a415b9d488da42480000000e9067397f341c6877003000001488d6424809c415341524d8d9f700300004c8b15f24cffff4981c2201000004d39d3750c41803b007406ff05e60d0000415a415b9d488da42480000000e9e52e46f4888370030000488d6424809c415341524c8d9b700300004c8b15aa4cffff4981c2201000004d39d3750c41803b007406ff05a20d0000415a415b9d488da42480000000e95ddc6af4888b70030000488d6424809c415341524c8d9b700300004c8b15624cffff4981c2201000004d39d3750c41803b007406ff055e0d0000415a415b9d488da42480000000e97cdc6af4888370030000488d6424809c415341524c8d9b700300004c8b151a4cffff4981c2201000004d39d3750c41803b007406ff051a0d0000415a415b9d488da42480000000e979f86af4888370030000488d6424809c415341524c8d9b700300004c8b15d24bffff4981c2201000004d39d3750c41803b007406ff05d60c0000415a415b9d488da42480000000e947f96af4888370030000488d6424809c415341524c8d9b700300004c8b158a4bffff4981c2201000004d39d3750c41803b007406ff05920c0000415a415b9d488da42480000000e9e07b6cf4888f70030000488d6424809c415341524c8d9f700300004c8b15424bffff4981c2201000004d39d3750c41803b007406ff054e0c0000415a415b9d488da42480000000e9eb6944f5888b70030000488d6424809c415341524c8d9b700300004c8b15fa4affff4981c2201000004d39d3750c41803b007406ff050a0c0000415a415b9d488da42480000000e98b615cf5888770030000488d6424809c415341524c8d9f700300004c8b15b24affff4981c2201000004d39d3750c41803b007406ff05c60b0000415a415b9d488da42480000000e9ebe787f541888670030000488d6424809c415341524d8d9e700300004c8b15694affff4981c2201000004d39d3750c41803b007406ff05810b0000415a415b9d488da42480000000e9b686f1f541c6857003000001488d6424809c415341524d8d9d700300004c8b151f4affff4981c2201000004d39d3750c41803b007406ff053b0b0000415a415b9d488da42480000000e92d6c3cf6888370030000488d6424809c415341524c8d9b700300004c8b15d749ffff4981c2201000004d39d3750c41803b007406ff05f70a0000415a415b9d488da42480000000e9bf557df6889370030000488d6424809c415341524c8d9b700300004c8b158f49ffff4981c2201000004d39d3750c41803b007406ff05b30a0000415a415b9d488da42480000000e9d4c6c7f641c6867003000001488d6424809c415341524d8d9e700300004c8b154549ffff4981c2201000004d39d3750c41803b007406ff056d0a0000415a415b9d488da42480000000e9966203f7888770030000488d6424809c415341524c8d9f700300004c8b15fd48ffff4981c2201000004d39d3750c41803b007406ff05290a0000415a415b9d488da42480000000e9ab0c19f7888370030000488d6424809c415341524c8d9b700300004c8b15b548ffff4981c2201000004d39d3750c41803b007406ff05e5090000415a415b9d488da42480000000e9b98d94f841c6877003000001488d6424809c415341524d8d9f700300004c8b156b48ffff4981c2201000004d39d3750c41803b007406ff059f090000415a415b9d488da42480000000e94f8495f841c6877003000001488d6424809c415341524d8d9f700300004c8b152148ffff4981c2201000004d39d3750c41803b007406ff0559090000415a415b9d488da42480000000e982c495f841c6867003000001488d6424809c415341524d8d9e700300004c8b15d747ffff4981c2201000004d39d3750c41803b007406ff0513090000415a415b9d488da42480000000e9824f97f841c6857003000001488d6424809c415341524d8d9d700300004c8b158d47ffff4981c2201000004d39d3750c41803b007406ff05cd080000415a415b9d488da42480000000e9de5f9af841c6857003000001488d6424809c415341524d8d9d700300004c8b154347ffff4981c2201000004d39d3750c41803b007406ff0587080000415a415b9d488da42480000000e911a79af8888770030000488d6424809c415341524c8d9f700300004c8b15fb46ffff4981c2201000004d39d3750c41803b007406ff0543080000415a415b9d488da42480000000e9f3a3cff8888370030000488d6424809c415341524c8d9b700300004c8b15b346ffff4981c2201000004d39d3750c41803b007406ff05ff070000415a415b9d488da42480000000e9b857d0f841c6867003000001488d6424809c415341524d8d9e700300004c8b156946ffff4981c2201000004d39d3750c41803b007406ff05b9070000415a415b9d488da42480000000e9416615f9888770030000488d6424809c415341524c8d9f700300004c8b152146ffff4981c2201000004d39d3750c41803b007406ff0575070000415a415b9d488da42480000000e91f9e1af9888770030000488d6424809c415341524c8d9f700300004c8b15d945ffff4981c2201000004d39d3750c41803b007406ff0531070000415a415b9d488da42480000000e919f81ef941888e70030000488d6424809c415341524d8d9e700300004c8b159045ffff4981c2201000004d39d3750c41803b007406ff05ec060000415a415b9d488da42480000000e9eefd1ef9";   /* asm/flagset.asm (0xE81D000), counters 0xE81E000 */
+static const struct { uint32_t a; int n; const char *orig, *jmp; } FSR[] = {
+    { 0xEEA123u, 8, "41c6857003000001", "e9d82e930d909090" },   /* movb   $0x1,0x370(%r13) */
+    { 0x188E2DDu, 7, "c6877003000001", "e968edf80c9090" },   /* movb   $0x1,0x370(%rdi) */
+    { 0x1891C30u, 7, "c6877003000001", "e95eb4f80c9090" },   /* movb   $0x1,0x370(%rdi) */
+    { 0x1AEF8CEu, 7, "c6837003000001", "e909d8d20c9090" },   /* movb   $0x1,0x370(%rbx) */
+    { 0x1AF2FE8u, 7, "c6837003000001", "e938a1d20c9090" },   /* movb   $0x1,0x370(%rbx) */
+    { 0x1F357C5u, 6, "888370030000", "e9a4798e0c90" },   /* mov    %al,0x370(%rbx) */
+    { 0x21944FEu, 6, "888670030000", "e9b38c680c90" },   /* mov    %al,0x370(%rsi) */
+    { 0x2C80125u, 8, "41c6877003000001", "e9d4d0b90b909090" },   /* movb   $0x1,0x370(%r15) */
+    { 0x2ECAEE7u, 6, "888370030000", "e95c23950b90" },   /* mov    %al,0x370(%rbx) */
+    { 0x2ECAF4Eu, 6, "888b70030000", "e93d23950b90" },   /* mov    %cl,0x370(%rbx) */
+    { 0x2ECCB93u, 6, "888370030000", "e94007950b90" },   /* mov    %al,0x370(%rbx) */
+    { 0x2ECCCA9u, 6, "888370030000", "e97206950b90" },   /* mov    %al,0x370(%rbx) */
+    { 0x2EE4F8Au, 6, "888370030000", "e9d983930b90" },   /* mov    %al,0x370(%rbx) */
+    { 0x3C63DDDu, 6, "888f70030000", "e9ce95bb0a90" },   /* mov    %cl,0x370(%rdi) */
+    { 0x3DE35C5u, 6, "888b70030000", "e92e9ea30a90" },   /* mov    %cl,0x370(%rbx) */
+    { 0x409BC6Du, 6, "888770030000", "e9ce17780a90" },   /* mov    %al,0x370(%rdi) */
+    { 0x4735B80u, 7, "41888670030000", "e903790e0a9090" },   /* mov    %al,0x370(%r14) */
+    { 0x4BE4140u, 8, "41c6857003000001", "e98c93c309909090" },   /* movb   $0x1,0x370(%r13) */
+    { 0x4FF2B1Cu, 6, "888370030000", "e9faa9820990" },   /* mov    %al,0x370(%rbx) */
+    { 0x5499C79u, 6, "889370030000", "e9e538380990" },   /* mov    %dl,0x370(%rbx) */
+    { 0x5853883u, 8, "41c6867003000001", "e9239dfc08909090" },   /* movb   $0x1,0x370(%r14) */
+    { 0x59AE2E2u, 6, "888770030000", "e90ef3e60890" },   /* mov    %al,0x370(%rdi) */
+    { 0x7166438u, 6, "888370030000", "e900726b0790" },   /* mov    %al,0x370(%rbx) */
+    { 0x7175B16u, 8, "41c6877003000001", "e96a7b6a07909090" },   /* movb   $0x1,0x370(%r15) */
+    { 0x7179B93u, 8, "41c6877003000001", "e9373b6a07909090" },   /* movb   $0x1,0x370(%r15) */
+    { 0x71926DDu, 8, "41c6867003000001", "e937b06807909090" },   /* movb   $0x1,0x370(%r14) */
+    { 0x71C3783u, 8, "41c6857003000001", "e9db9f6507909090" },   /* movb   $0x1,0x370(%r13) */
+    { 0x71C7F00u, 8, "41c6857003000001", "e9a8586507909090" },   /* movb   $0x1,0x370(%r13) */
+    { 0x7517C2Cu, 6, "888770030000", "e9c65b300790" },   /* mov    %al,0x370(%rdi) */
+    { 0x7523039u, 6, "888370030000", "e901a82f0790" },   /* mov    %al,0x370(%rbx) */
+    { 0x7973F0Au, 8, "41c6867003000001", "e97899ea06909090" },   /* movb   $0x1,0x370(%r14) */
+    { 0x79C7732u, 6, "888770030000", "e99a61e50690" },   /* mov    %al,0x370(%rdi) */
+    { 0x7A0D174u, 6, "888770030000", "e9a007e10690" },   /* mov    %al,0x370(%rdi) */
+    { 0x7A0D791u, 7, "41888e70030000", "e9cb01e1069090" },   /* mov    %cl,0x370(%r14) */
+};
+#define FSR_N ((int)(sizeof FSR / sizeof FSR[0]))
+static int fs3_hook(void) {
+    static uint8_t c[4096], z[256]; uint8_t o[16], w[16], cur[16]; int k = 0;
+    int n = hexb(FS3_HEX, c, sizeof c);
+    if (n <= 0) return -1;
+    memset(z, 0, sizeof z);
+    if (phys_rw(g_base + 0xE81E000u, z, sizeof z, 1) || phys_rw(g_base + 0xE81D000u, c, (size_t)n, 1)) return -30;
+    for (int i = 0; i < FSR_N; i++) {
+        hexb(FSR[i].orig, o, 16); hexb(FSR[i].jmp, w, 16);
+        if (phys_rw(g_base + FSR[i].a, cur, (size_t)FSR[i].n, 0)) continue;
+        if (!memcmp(cur, w, (size_t)FSR[i].n)) { k++; continue; }
+        if (memcmp(cur, o, (size_t)FSR[i].n)) continue;
+        if (!phys_rw(g_base + FSR[i].a, w, (size_t)FSR[i].n, 1)) k++;
+    }
+    return k;
+}
+static const char TT_HEX[] = "81faff070000770d50488d05f0dbfefff0ff049058554889e541574156e9c6dbc2f4";   /* asm/tasktype.asm (0xE81E400), table 0xE80C000 (0x800 x u32) */
+static int tt_hook(void) {
+    static const uint8_t J8[8] = { 0xe9, 0x1b, 0x24, 0x3d, 0x0b, 0x90, 0x90, 0x90 };
+    static uint8_t c[64], z[0x2000]; uint8_t cur[8];
+    int n = hexb(TT_HEX, c, sizeof c);
+    if (n <= 0 || phys_rw(g_base + 0x344BFE0u, cur, 8, 0)) return -1;
+    if (!memcmp(cur, J8, 8)) return 1;
+    if (memcmp(cur, RL_ORIG, 8)) return -2;
+    memset(z, 0, sizeof z);
+    if (phys_rw(g_base + 0xE80C000u, z, sizeof z, 1) || phys_rw(g_base + 0xE81E400u, c, (size_t)n, 1)) return -3;
+    return phys_rw(g_base + 0x344BFE0u, (void *)J8, 8, 1) ? -4 : 0;
+}
+static const uint8_t SC_ORIG[7] = { 0xff, 0x94, 0x18, 0xd8, 0x00, 0x00, 0x00 };
+static const uint8_t SC_JMP[7] = { 0xe9, 0x0b, 0x5d, 0xd9, 0x05, 0x90, 0x90 };
+static const uint8_t CT_ORIG[12] = { 0x48, 0x8b, 0x9d, 0x68, 0xfb, 0xff, 0xff, 0x89, 0xd1, 0x49, 0x89, 0xd7 };
+static const uint8_t CT_JMP[12] = { 0xe9, 0x45, 0xfc, 0x88, 0x0d, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
+static const uint8_t EC_ORIG[15] = { 0x4c, 0x8b, 0xad, 0x68, 0xfb, 0xff, 0xff, 0x0f, 0xb6, 0xca, 0xba, 0x01, 0x00, 0x00, 0x00 };
+static const char FP_HEX[] = "488b8570fbffff0fb6d24d89d9415041524c8b8548fbffff4c3b05f1f9ffff75214d89da4d2b90e80000004181fa5ff67600750e4c8b004d8b40f84c8905eef9ffff415a4158e9864877f2";   /* asm/fieldptr.asm (0xE820800) */
+static uint64_t g_br_prog;
+static int g_wt;                              /* 0 not tried, 1 counting, -1 failed this game */
+static FILE *g_wt_log;
+static int64_t g_wt_t0, g_wt_next;
+static uint32_t g_wt_prev[WT_N][2], g_wt_cur[WT_N][2];
+static int g_wt_mark, g_wt_pad;
+static void wt_install(void) {
+    uint8_t site[sizeof WT_ORIG], cave[sizeof WT_HEX / 2], chk[sizeof cave];
+    int n = hexb(WT_HEX, cave, sizeof cave);
+    if (phys_rw(g_base + WT_SITE, site, sizeof WT_ORIG, 0)) { g_wt = -1; lg("Native trace: VM site unreadable"); return; }
+    if (!memcmp(site, WT_JMP, sizeof WT_ORIG)) {
+        if (phys_rw(g_base + WT_CAVE, chk, (size_t)n, 0) || memcmp(chk, cave, (size_t)n)) {
+            g_wt = -1; lg("Weapon trace: an older trace is hooked in this game: close GTA VI and start it again");
+            notify("Weapon trace: close GTA VI and start it again (old trace still hooked)"); return;
+        }
+        lg("Weapon trace: already hooked (payload sent again): counting goes on");
+        {   /* refresh the call-trace cave and its caller list (an older build of it may be hooked in this game) */
+            static uint8_t ecc2[1024], cur2[15];
+            static uint32_t wl2[512]; static uint8_t rz[512 * 16];
+            int ecn2 = hexb(EC_HEX, ecc2, sizeof ecc2);
+            if (ecn2 > 0 && !phys_rw(g_base + 0xF902FEu, cur2, 15, 0) && !memcmp(cur2, EC_JMP, 15) && !kill(g_pid, SIGSTOP)) {
+                usleep(20000);
+                memset(wl2, 0, sizeof wl2); memset(rz, 0, sizeof rz);
+                for (size_t q = 0; q < sizeof CT_WL2 / sizeof CT_WL2[0]; q++) {
+                    uint32_t h = (CT_WL2[q] * 0x9E3779B1u) >> 23;
+                    while (wl2[h]) h = (h + 1) & 0x1ff;
+                    wl2[h] = CT_WL2[q];
+                }
+                phys_rw(g_base + 0xE83A800u, rz, sizeof rz, 1);
+                phys_rw(g_base + 0xE83A000u, wl2, sizeof wl2, 1);
+                phys_rw(g_base + 0xE820B00u, ecc2, (size_t)ecn2, 1);
+                kill(g_pid, SIGCONT);
+                lg("Call trace: cave and caller list refreshed");
+                { int r = rl_hook(); lg("Request log: hook 0x1ED9ED0 -> %d", r); r = rs_hook(); lg("Request stack: hook 0x56C3D30 -> %d", r); r = np_hook(); lg("Native probes: %d hooked", r); }
+            }
+        }
+    } else if (memcmp(site, WT_ORIG, sizeof WT_ORIG)) {
+        g_wt = -1; lg("Native trace: VM site 0x%x is not original: not hooked", WT_SITE); return;
+    } else {
+        static uint8_t zero[WT_N * 8];
+        uint32_t st[3] = { 0, 0, 0 };
+        static uint32_t wlt[1024];
+        memset(zero, 0, sizeof zero); memset(wlt, 0, sizeof wlt);
+        for (size_t i = 0; i < sizeof WT_WLR / sizeof WT_WLR[0]; i++) {
+            uint32_t h = (WT_WLR[i] * 0x9E3779B1u) >> 22;
+            while (wlt[h]) h = (h + 1) & 0x3ff;
+            wlt[h] = WT_WLR[i];
+        }
+        if (phys_rw(g_base + WT_TAB, zero, sizeof zero, 1) || phys_rw(g_base + WT_SIG, zero, 512 * 64, 1) ||
+            phys_rw(g_base + WT_WL, wlt, sizeof wlt, 1) || phys_rw(g_base + WT_S, st, 12, 1) ||
+            phys_rw(g_base + WT_CAVE, cave, (size_t)n, 1) || phys_rw(g_base + WT_CAVE, chk, (size_t)n, 0) || memcmp(cave, chk, (size_t)n)) {
+            g_wt = -1; lg("Weapon trace: cave write failed"); return;
+        }
+        if (kill(g_pid, SIGSTOP)) { g_wt = -1; lg("Weapon trace: could not stop the game for the hook write"); return; }
+        usleep(20000);
+        int w = phys_rw(g_base + WT_SITE, (void *)WT_JMP, sizeof WT_ORIG, 1) || phys_rw(g_base + WT_SITE, site, sizeof WT_ORIG, 0) || memcmp(site, WT_JMP, sizeof WT_ORIG);
+        if (!w) {                                 /* branch trace: three conditional-branch tails of the VM */
+            static uint8_t bc[1024], bt[8192 * 8];
+            int bn = hexb(BR_HEX, bc, sizeof bc), ok = 1;
+            memset(bt, 0, sizeof bt);
+            uint8_t cur[13];
+            for (int k = 0; k < 6 && ok; k++)
+                if (phys_rw(g_base + BR_SITE[k].site, cur, 13, 0) || memcmp(cur, BR_SITE[k].orig, 13)) ok = 0;
+            static uint8_t swz[1024 * 16], fpc[256];
+            int fpn = hexb(FP_HEX, fpc, sizeof fpc);
+            static uint8_t fcc[256];
+            int fcn = hexb(FC_HEX, fcc, sizeof fcc);
+            memset(swz, 0, sizeof swz);
+            if (ok && !phys_rw(g_base + BR_TAB, bt, sizeof bt, 1) && !phys_rw(g_base + 0xE83A000u, swz, sizeof swz, 1) &&
+                !phys_rw(g_base + BR_CAVE, bc, (size_t)bn, 1) && fpn > 0 && !phys_rw(g_base + 0xE820800u, fpc, (size_t)fpn, 1) &&
+                fcn > 0 && !phys_rw(g_base + 0xE820A00u, fcc, (size_t)fcn, 1)) {
+                for (int k = 0; k < 6; k++) phys_rw(g_base + BR_SITE[k].site, (void *)BR_SITE[k].jmp, 13, 1);
+                {   /* ENTER capture (who calls the equip-request function) */
+                    static uint8_t ecc[1024]; uint8_t cur15[15];
+                    int ecn = hexb(EC_HEX, ecc, sizeof ecc);
+                    uint8_t cur12[12]; uint32_t one = 1;
+                    if (ecn > 0 && !phys_rw(g_base + 0xF902FEu, cur15, 15, 0) && !memcmp(cur15, EC_ORIG, 15) &&
+                        !phys_rw(g_base + 0xF90EB6u, cur12, 12, 0) && !memcmp(cur12, CT_ORIG, 12) &&
+                        !phys_rw(g_base + 0xE820B00u, ecc, (size_t)ecn, 1)) {
+                        phys_rw(g_base + 0xF902FEu, (void *)EC_JMP, 15, 1);
+                        phys_rw(g_base + 0xF90EB6u, (void *)CT_JMP, 12, 1);
+                        phys_rw(g_base + 0xE820278u, &one, 4, 1);
+                        {   /* caller-capture list (hashed like the cave: key * 0x9E3779B1 >> 23, linear probe) */
+                            static uint32_t wl2[512]; static uint8_t rz[512 * 16];
+                            memset(wl2, 0, sizeof wl2); memset(rz, 0, sizeof rz);
+                            for (size_t q = 0; q < sizeof CT_WL2 / sizeof CT_WL2[0]; q++) {
+                                uint32_t h = (CT_WL2[q] * 0x9E3779B1u) >> 23;
+                                while (wl2[h]) h = (h + 1) & 0x1ff;
+                                wl2[h] = CT_WL2[q];
+                            }
+                            phys_rw(g_base + 0xE83A800u, rz, sizeof rz, 1);
+                            phys_rw(g_base + 0xE83A000u, wl2, sizeof wl2, 1);
+                        }
+                        {   /* engine script-callback call: remember the slot it runs */
+                            static uint8_t scc[64]; uint8_t c7[7];
+                            int scn = hexb(SC_HEX, scc, sizeof scc);
+                            if (scn > 0 && !phys_rw(g_base + 0x8A8B270u, c7, 7, 0) && !memcmp(c7, SC_ORIG, 7) &&
+                                !phys_rw(g_base + 0xE820F80u, scc, (size_t)scn, 1))
+                                phys_rw(g_base + 0x8A8B270u, (void *)SC_JMP, 7, 1);
+                        }
+                        lg("Request log: hook 0x1ED9ED0 -> %d", rl_hook()); lg("Request stack: hook 0x56C3D30 -> %d", rs_hook()); lg("Native probes: %d hooked", np_hook()); lg("Native count: %d", nc_hook()); lg("Rule capture: %d", rc_hook()); lg("DEF patch on at start (%d)", df_set(1)); lg("ATK patch on at start (%d)", atk_set(1)); lg("LOCK patch on at start (%d)", lk_set(1)); lg("WALLOW patch on at start (%d)", wal_set(1)); lg("READY patch on at start (%d)", rdy_set(1)); lg("SHOTGATE patch on at start (%d)", fg_set(1)); lg("SHOTCYCLE patch off (%d)", tc_set(0)); lg("NOFIRE patch on at start (%d)", nf_set(1)); lg("Fire queue capture: %d", qc_hook()); lg("Fire probes: %d", fp_hook()); lg("Weapon set capture: %d", ws_hook()); lg("Task types: %d", tt_hook()); lg("Fire flag writers: %d of %d", fs3_hook(), FSR_N);
+                        lg("Call trace: both VM function-entry handlers hooked");
+                    } else lg("Call trace: function-entry handlers not as expected, not hooked");
+                }
+                lg("Branch trace: 3 VM branch tails + switch hooked");
+            } else lg("Branch trace: VM branch tails not as expected, not hooked");
+        }
+        if (w) phys_rw(g_base + WT_SITE, (void *)WT_ORIG, sizeof WT_ORIG, 1);
+        kill(g_pid, SIGCONT);
+        if (w) { g_wt = -1; lg("Weapon trace: hook write failed (put back)"); return; }
+        uint32_t on = 1; phys_rw(g_base + WT_S, &on, 4, 1);
+        lg("Native trace: hooked VM native call 0x%x -> 0x%x, counting", WT_SITE, WT_CAVE);
+    }
+    {   /* a fresh log every time the payload is sent; later game sessions of the same run are appended */
+        static int opened;
+        g_wt_log = fopen(WT_LOG, opened ? "a" : "w");
+        opened = 1;
+    }
+    if (g_wt_log) { fprintf(g_wt_log, "# VI-Patch %s native trace, new game session. Lines: W <seconds> <mark>, <handler rva> <calls>, P <rva> <script offset> <program> <result> <calls>, D <program> = dumped\n", VERSION); fflush(g_wt_log); }
+    memset(g_wt_prev, 0, sizeof g_wt_prev);
+    g_wt = 1; g_wt_t0 = now_ms(); g_wt_next = g_wt_t0 + 500; g_wt_mark = 0; g_wt_pad = 0;
+    notify("Native value trace on. L3+R3 = mark, each time you cross the house edge");
+}
+/* Fire test (1.9.9r-fs1): each L3 + R3 = next step. From step 1 the weapon-use rule check 0x1EBE520 answers yes (she
+   can draw in the house). Steps 1-5 each stub one group of natives that the scripts call only inside the house (the
+   handler returns 0 / does nothing); step 6 stubs all groups; step 7 and later: everything back to normal. */
+static const uint32_t FS_G[5][6] = {
+    { 0x6deba40, 0x6deab30 },
+    { 0x6ce2580, 0x6c56ff0, 0x6c6bac0 },
+    { 0x6c7fde0, 0x6c5e990, 0x6c44280, 0x6c42980, 0x6c69390 },
+    { 0x6adee20, 0x6c7a550, 0x460bc50, 0x6bd7770, 0x6d76ba0 },
+    { 0x6bc7d40, 0x6b83800, 0x6b5b050, 0x6b68fe0, 0x6b5b4f0, 0x6b60530 } };
+static const uint8_t FS_STUB[17] = { 0x48, 0x8b, 0x47, 0x08, 0x48, 0x85, 0xc0, 0x74, 0x07, 0x48, 0xc7, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc3 };
+static uint8_t fs_orig[5][6][17]; static int fs_saved;
+static const char *fs_what(int st) {
+    static const char *w[8] = { "normal", "group 1 off", "group 2 off", "group 3 off", "group 4 off", "group 5 off", "all groups off", "all normal" };
+    return w[st < 0 ? 0 : st > 7 ? 7 : st];
+}
+static void fs_apply(int st) {
+    static const uint8_t ORG3[3] = { 0x55, 0x48, 0x89 }, YES3[3] = { 0xb0, 0x01, 0xc3 };
+    uint8_t cur[17];
+    if (!fs_saved) {
+        for (int g = 0; g < 5; g++) for (int i = 0; i < 6 && FS_G[g][i]; i++)
+            if (phys_rw(g_base + FS_G[g][i], fs_orig[g][i], 17, 0) || !memcmp(fs_orig[g][i], FS_STUB, 17)) {
+                if (g_wt_log) fprintf(g_wt_log, "FS cannot save %x\n", FS_G[g][i]);
+                return;
+            }
+        fs_saved = 1;
+    }
+    if (kill(g_pid, SIGSTOP)) return;
+    usleep(10000);
+    const uint8_t *want = (st >= 1 && st <= 6) ? YES3 : ORG3;
+    if (!phys_rw(g_base + 0x1EBE520u, cur, 3, 0) && (!memcmp(cur, ORG3, 3) || !memcmp(cur, YES3, 3)))
+        phys_rw(g_base + 0x1EBE520u, (void *)want, 3, 1);
+    for (int g = 0; g < 5; g++) for (int i = 0; i < 6 && FS_G[g][i]; i++) {
+        int off = st == g + 1 || st == 6;
+        if (phys_rw(g_base + FS_G[g][i], cur, 17, 0)) continue;
+        if (off && !memcmp(cur, fs_orig[g][i], 17)) phys_rw(g_base + FS_G[g][i], (void *)FS_STUB, 17, 1);
+        if (!off && !memcmp(cur, FS_STUB, 17)) phys_rw(g_base + FS_G[g][i], fs_orig[g][i], 17, 1);
+    }
+    kill(g_pid, SIGCONT);
+    if (g_wt_log) { fprintf(g_wt_log, "FS step %d %s\n", st, fs_what(st)); fflush(g_wt_log); }
+}
+static int g_fhold;
+static void wt_pad(void) {                    /* every 50 ms: L3 + R3 (0x200 | 0x400) = mark + toggle the flag test */
+    if (g_wt != 1) { g_fhold = 0; return; }
+    {   /* weapon set object of the ped: log it when it changes; from mark 2 hold its allowed-set hash (+0xC) at the
+           value seen outside (mark 1) */
+        static uint64_t lp; static uint8_t lb[0x40]; static uint32_t outv; static int have_out, held;
+        uint64_t p = 0; uint8_t bb[0x40];
+        if (!phys_rw(g_base + 0xE811F20u, &p, 8, 0) && p && !phys_rw(p, bb, sizeof bb, 0)) {
+            if (p != lp || memcmp(bb, lb, sizeof bb)) {
+                if (g_wt_log) {
+                    fprintf(g_wt_log, "WS %.1f %d %llx ", (double)(now_ms() - g_wt_t0) / 1000.0, g_wt_mark, (unsigned long long)p);
+                    for (size_t q = 0; q < sizeof bb; q++) fprintf(g_wt_log, "%02x", bb[q]);
+                    fprintf(g_wt_log, "\n");
+                }
+                lp = p; memcpy(lb, bb, sizeof bb);
+            }
+            uint32_t v = *(uint32_t *)(bb + 0xC);
+            if (g_wt_mark == 1) { outv = v; have_out = 1; }
+            if (0 && g_wt_mark == 2 && have_out && v != outv) {
+                phys_rw(p + 0xC, &outv, 4, 1);
+                if (!held && g_wt_log) fprintf(g_wt_log, "WSHOLD %08x -> %08x\n", v, outv);
+                held = 1;
+            }
+        }
+    }
+    if (g_fhold) {                            /* hold bit 0 of the helper's flag word clear */
+        uint64_t fp = 0; uint32_t v = 0;
+        if (!phys_rw(g_base + 0xE820268u, &fp, 8, 0) && fp && !phys_rw(fp + 8, &v, 4, 0) && (v & 1u)) {
+            v &= ~1u;
+            phys_rw(fp + 8, &v, 4, 1);
+        }
+    }
+    uint32_t h = 0;
+    if (phys_rw(g_base + PAD0_HELD, &h, 4, 0)) return;
+    int both = (h & 0x600u) == 0x600u;
+    if (both && !g_wt_pad) {
+        g_wt_mark++;
+        if (g_wt_log) { fprintf(g_wt_log, "MARK %d at %lld s\n", g_wt_mark, (long long)((now_ms() - g_wt_t0) / 1000)); fflush(g_wt_log); }
+        {   /* test: per-frame 'firing disabled' bit ignored (0x2869A97 -> nop) while the mark count is even; other fixes stay on */
+            int on = (g_wt_mark % 2) == 0, r = -9;
+            if (!kill(g_pid, SIGSTOP)) { usleep(10000); r = nf_set(on); kill(g_pid, SIGCONT); }
+            if (g_wt_log) { fprintf(g_wt_log, "NOFIRE patch %s (%d)\n", on ? "on" : "off", r); fflush(g_wt_log); }
+            notify("No-fire-bit patch %s", on ? "ON" : "OFF");
+        }
+        {   uint32_t fo = 1; phys_rw(g_base + 0xE811F04u, &fo, 4, 1);
+            if (g_wt_log) { fprintf(g_wt_log, "FORCE %s\n", fo ? "on" : "off"); fflush(g_wt_log); } }
+        lg("Weapon trace: mark %d", g_wt_mark);
+    }
+    g_wt_pad = both;
+}
+static void nt_apply(int step);
+static int g_nt_saved;
+static void wt_tick(void) {                   /* every 50 ms from game_loop, writes every 0.5 s */
+    static int wt_on = -1;                      /* diagnostic only: runs while /data/vi-patch/weapontrace.on exists */
+    if (wt_on < 0) { FILE *wf = fopen(WT_FLAG, "r"); wt_on = wf != NULL; if (wf) fclose(wf); if (wt_on) lg("Weapon trace: on (weapontrace.on)"); }
+    if (!wt_on) return;
+    if (g_wt < 0 || !g_game) return;
+    if (!g_own) return;                       /* the cave lives in the own block (native trace build: always on) */
+    if (g_wt == 0) { wt_install(); if (g_wt == 1 && !g_nt_saved) { nt_apply(2); notify("Weapon check forced on (wheel + draw check)"); } return; }
+    if (now_ms() < g_wt_next) return;
+    g_wt_next = now_ms() + 500;
+    if (!g_wt_log) return;
+    fprintf(g_wt_log, "W %.1f %d\n", (double)(now_ms() - g_wt_t0) / 1000.0, g_wt_mark);   /* (per-native counts off: TAB holds branches) */
+    {   /* (native, script program, code offset) call sites of this window, then empty the table for the next one.
+           Each new program is dumped once: object (0x400 B) + code from [obj+0xE8] (16 KB steps, code size from [obj+0xF8], up to 24 MB). */
+        static uint8_t sig[1024 * 32], zero[1024 * 32];
+        static uint64_t dumped[16];
+        static int ndumped;
+        uint32_t su = 0, z = 0;
+        if (!phys_rw(g_base + WT_SIG, sig, sizeof sig, 0) && !phys_rw(g_base + WT_S + 8, &su, 4, 0)) {
+            memset(zero, 0, sizeof zero);
+            phys_rw(g_base + WT_SIG, zero, sizeof zero, 1); phys_rw(g_base + WT_S + 8, &z, 4, 1);
+            for (int i = 0; i < 1024; i++) {
+                uint32_t *e = (uint32_t *)(sig + i * 32);
+                uint64_t prog = *(uint64_t *)(sig + i * 32 + 8);
+                if (!e[0] || !e[6]) continue;
+                fprintf(g_wt_log, "P %x %x %llx %x %u\n", e[0], e[1], (unsigned long long)prog, e[4], e[6]);
+                if ((e[0] == 0x6b8b570 || e[0] == 0x6d7ccc0) && prog) {   /* main script (wheel close) / wheel script */
+                    static uint64_t p1, p2;
+                    uint32_t on = 1;
+                    if (!g_br_prog) p1 = p2 = 0;          /* new game session */
+                    if (e[0] == 0x6b8b570 && !p1) { p1 = prog; phys_rw(g_base + WT_S + 0x10, &p1, 8, 1); fprintf(g_wt_log, "BPROG main %llx\n", (unsigned long long)prog); }
+                    if (e[0] == 0x6d7ccc0 && !p2) { p2 = prog; phys_rw(g_base + WT_S + 0x20, &p2, 8, 1); fprintf(g_wt_log, "BPROG wheel %llx\n", (unsigned long long)prog); }
+                    if (!g_br_prog) { g_br_prog = prog; (void)on; }   /* branch trace stays off: CTAB uses its table */
+                }
+                int k;
+                for (k = 0; k < ndumped && dumped[k] != prog; k++) ;
+                if (1) continue;   /* scripts already dumped (dump2) */
+                dumped[ndumped++] = prog;
+                static uint8_t obj[0x400], pg[0x4000];
+                if (phys_rw(prog, obj, sizeof obj, 0)) { fprintf(g_wt_log, "D %llx object unreadable\n", (unsigned long long)prog); continue; }
+                char fn[128];
+                snprintf(fn, sizeof fn, DIR_ "/script_%llx.obj", (unsigned long long)prog);
+                FILE *f = fopen(fn, "wb");
+                if (f) { fwrite(obj, 1, sizeof obj, f); fclose(f); }
+                uint64_t code = *(uint64_t *)(obj + 0xE8);
+                size_t csize = *(uint32_t *)(obj + 0xF8);          /* code size (0x9d2547 for the 10 MB main script) */
+                if (csize < 0x4000 || csize > 0x1800000) csize = 0x1800000;
+                snprintf(fn, sizeof fn, DIR_ "/script_%llx.bin", (unsigned long long)prog);
+                f = fopen(fn, "wb");
+                size_t got = 0;
+                if (f && code) {
+                    for (; got < csize; got += sizeof pg) {
+                        if (phys_rw(code + got, pg, sizeof pg, 0)) break;
+                        fwrite(pg, 1, sizeof pg, f);
+                    }
+                }
+                if (f) fclose(f);
+                fprintf(g_wt_log, "D %llx code %llx %zu bytes\n", (unsigned long long)prog, (unsigned long long)code, got);
+            }
+            if (su >= 900) fprintf(g_wt_log, "VFULL\n");
+        }
+        if (g_wt == 1) {                          /* function entries (call trace) this window */
+            static uint32_t bt[8192 * 2], bz[8192 * 2];
+            uint32_t bu = 0, z0 = 0;
+            if (!phys_rw(g_base + BR_TAB, bt, sizeof bt, 0) && !phys_rw(g_base + 0xE82027Cu, &bu, 4, 0)) {
+                memset(bz, 0, sizeof bz);
+                phys_rw(g_base + BR_TAB, bz, sizeof bz, 1); phys_rw(g_base + 0xE82027Cu, &z0, 4, 1);
+                for (int i = 0; i < 8192; i++)          /* function entries: program byte, function offset, count */
+                    if (bt[2 * i] && bt[2 * i + 1])
+                        fprintf(g_wt_log, "E %02x %x %u\n", bt[2 * i] >> 24, bt[2 * i] & 0xffffffu, bt[2 * i + 1]);
+                {   /* per caller + struct: flag words seen by the bit-test helper this window */
+                    static uint8_t ft[256 * 32], fz[256 * 32];
+                    uint32_t fu = 0, z1 = 0;
+                    if (!phys_rw(g_base + 0xE83E000u, ft, sizeof ft, 0) && !phys_rw(g_base + 0xE820274u, &fu, 4, 0)) {
+                        memset(fz, 0, sizeof fz);
+                        phys_rw(g_base + 0xE83E000u, fz, sizeof fz, 1); phys_rw(g_base + 0xE820274u, &z1, 4, 1);
+                        for (int i = 0; i < 256; i++) {
+                            uint64_t *q = (uint64_t *)(ft + i * 32); uint32_t *d = (uint32_t *)(ft + i * 32 + 16);
+                            if (q[0] && d[2]) fprintf(g_wt_log, "H %llx %llx %x %x %u\n", (unsigned long long)q[0], (unsigned long long)q[1], d[0], d[1], d[2]);
+                        }
+                    }
+                }
+                {   /* flag word read by the main script's bit-test helper 0x1097DC (bit 0 set = no equip) */
+                    static uint64_t lp; static uint32_t lv = 0xffffffffu;
+                    uint64_t fp = 0; uint32_t v = 0;
+                    if (!phys_rw(g_base + 0xE820268u, &fp, 8, 0) && fp && !phys_rw(fp + 8, &v, 4, 0) && (fp != lp || v != lv)) {
+                        fprintf(g_wt_log, "G %llx %08x\n", (unsigned long long)fp, v);
+                        lp = fp; lv = v;
+                    }
+                }
+                {   /* entries into the equip-request function and their caller frame */
+                    static uint32_t lastc;
+                    uint64_t fr[4]; uint32_t fc = 0;
+                    if (!phys_rw(g_base + 0xE820240u, fr, sizeof fr, 0) && !phys_rw(g_base + 0xE820260u, &fc, 4, 0) && fc != lastc) {
+                        fprintf(g_wt_log, "F %u %llx %llx %llx %llx\n", fc, (unsigned long long)fr[0], (unsigned long long)fr[1],
+                                (unsigned long long)fr[2], (unsigned long long)fr[3]);
+                        lastc = fc;
+                    }
+                }
+                {   /* request-flag struct of the main script: dump it when it changes */
+                    static uint8_t st[0x200], last[0x200];
+                    static uint64_t lastp;
+                    uint64_t sp = 0;
+                    if (!phys_rw(g_base + WT_S + 0x30, &sp, 8, 0) && sp && !phys_rw(sp, st, sizeof st, 0) &&
+                        (sp != lastp || memcmp(st, last, sizeof st))) {
+                        fprintf(g_wt_log, "T %llx ", (unsigned long long)sp);
+                        for (size_t q = 0; q < sizeof st; q++) fprintf(g_wt_log, "%02x", st[q]);
+                        fprintf(g_wt_log, "\n");
+                        memcpy(last, st, sizeof st); lastp = sp;
+                    }
+                }
+                /* (switch trace off: its table area now holds the caller list) */
+                if (bu >= 7000) fprintf(g_wt_log, "EFULL\n");
+                {   /* native call chain at the last entry of script function 0x1CB7FC: K <count> <rva>... */
+                    static uint32_t lk;
+                    uint32_t kc = 0; uint64_t ks[12];
+                    if (!phys_rw(g_base + 0xE820298u, &kc, 4, 0) && kc != lk && !phys_rw(g_base + 0xE8202A0u, ks, sizeof ks, 0)) {
+                        fprintf(g_wt_log, "K %u", kc);
+                        for (int q = 0; q < 12; q++) fprintf(g_wt_log, " %llx", (unsigned long long)(ks[q] >= g_base ? ks[q] - g_base : ks[q]));
+                        {   static uint8_t ksn[0x148];
+                            if (!phys_rw(g_base + 0xE820E00u, ksn, sizeof ksn, 0)) {
+                                fprintf(g_wt_log, "\nKS ");
+                                for (size_t q = 0; q < sizeof ksn; q++) fprintf(g_wt_log, "%02x", ksn[q]);
+                                fprintf(g_wt_log, "\nK-");
+                            }
+                        }
+                        {   uint64_t kl[3] = { 0, 0, 0 };
+                            phys_rw(g_base + 0xE820338u, kl, sizeof kl, 0);
+                            fprintf(g_wt_log, " | thread %llx slot %llx fn %llx", (unsigned long long)kl[0], (unsigned long long)kl[1],
+                                    (unsigned long long)(kl[2] >= g_base ? kl[2] - g_base : kl[2]));
+                        }
+                        fprintf(g_wt_log, "\n");
+                        lk = kc;
+                    }
+                }
+                {   /* the engine callback slot that runs the equip chain: dump it every window (0x148 bytes) */
+                    static uint8_t sl[0x148], lsl[0x148];
+                    uint64_t slot = 0;
+                    if (!phys_rw(g_base + 0xE820340u, &slot, 8, 0) && slot && !phys_rw(slot, sl, sizeof sl, 0) && memcmp(sl, lsl, sizeof sl)) {
+                        fprintf(g_wt_log, "SL %llx ", (unsigned long long)slot);
+                        for (size_t q = 0; q < sizeof sl; q++) fprintf(g_wt_log, "%02x", sl[q]);
+                        fprintf(g_wt_log, "\n");
+                        memcpy(lsl, sl, sizeof sl);
+                    }
+                }
+                {   /* task types created per mark phase: TT <phase> <type> <count>, printed when the phase ends */
+                    static uint32_t tc[0x800], tz[0x800], acc[0x800]; static int tph = -1;
+                    if (tph < 0) tph = g_wt_mark;
+                    if (!phys_rw(g_base + 0xE80C000u, tc, sizeof tc, 0)) {
+                        memset(tz, 0, sizeof tz); phys_rw(g_base + 0xE80C000u, tz, sizeof tz, 1);
+                        for (int q = 0; q < 0x800; q++) acc[q] += tc[q];
+                    }
+                    if (g_wt_mark != tph) {
+                        for (int q = 0; q < 0x800; q++) if (acc[q]) fprintf(g_wt_log, "TT %d %x %u\n", tph, q, acc[q]);
+                        memset(acc, 0, sizeof acc); tph = g_wt_mark;
+                    }
+                }
+                {   /* fire-request writers this window: S <writer rva> <nonzero writes> */
+                    uint32_t sc[64], sz[64];
+                    if (!phys_rw(g_base + 0xE81E000u, sc, sizeof sc, 0)) {
+                        int any = 0; for (int q = 0; q < FSR_N; q++) any |= sc[q] != 0;
+                        if (any) {
+                            memset(sz, 0, sizeof sz); phys_rw(g_base + 0xE81E000u, sz, sizeof sz, 1);
+                            for (int q = 0; q < FSR_N; q++) if (sc[q]) fprintf(g_wt_log, "S %x %u\n", FSR[q].a, sc[q]);
+                        }
+                    }
+                }
+                {   /* shot-path probes this window: F <10 counts> */
+                    uint32_t fc[10], fz[10];
+                    if (!phys_rw(g_base + 0xE81C800u, fc, sizeof fc, 0)) {
+                        int any = 0; for (int q = 0; q < 10; q++) any |= fc[q] != 0;
+                        if (any) {
+                            memset(fz, 0, sizeof fz); phys_rw(g_base + 0xE81C800u, fz, sizeof fz, 1);
+                            fprintf(g_wt_log, "F");
+                            for (int q = 0; q < 10; q++) fprintf(g_wt_log, " %u", fc[q]);
+                            fprintf(g_wt_log, "\n");
+                        }
+                    }
+                }
+                {   /* rule-check results per mark phase: RV <phase> <fn> <caller rva> <false> <true>, printed when the phase ends */
+                    static uint32_t rt[512 * 4], rz[512 * 4];
+                    static uint32_t rk[400], r0[400], r1[400]; static int rn = 0, rph = -1;
+                    uint32_t z2 = 0;
+                    if (rph < 0) rph = g_wt_mark;
+                    if (!phys_rw(g_base + 0xE81A000u, rt, sizeof rt, 0)) {
+                        memset(rz, 0, sizeof rz);
+                        phys_rw(g_base + 0xE81A000u, rz, sizeof rz, 1); phys_rw(g_base + 0xE811F00u, &z2, 4, 1);
+                        for (int i = 0; i < 512; i++) {
+                            if (!rt[4 * i] || !(rt[4 * i + 1] | rt[4 * i + 2])) continue;
+                            int k; for (k = 0; k < rn && rk[k] != rt[4 * i]; k++) ;
+                            if (k == rn) { if (rn >= 400) continue; rk[rn] = rt[4 * i]; r0[rn] = r1[rn] = 0; rn++; }
+                            r0[k] += rt[4 * i + 1]; r1[k] += rt[4 * i + 2];
+                        }
+                    }
+                    if (g_wt_mark != rph) {
+                        for (int k = 0; k < rn; k++) fprintf(g_wt_log, "RV %d %u %x %u %u\n", rph, rk[k] >> 28, rk[k] & 0xfffffffu, r0[k], r1[k]);
+                        rn = 0; rph = g_wt_mark;
+                    }
+                }
+                {   /* all-native counts per mark phase; NA <phase> <rva> <calls> printed when the phase ends */
+                    static uint32_t nt[4096 * 2], ntz[4096 * 2];
+                    static uint32_t prva[3000], pcnt[3000]; static int pn = 0, pphase = -1;
+                    uint32_t nu = 0, z2[2] = { 0, 0 };
+                    if (pphase < 0) pphase = g_wt_mark;
+                    if (!phys_rw(g_base + 0xE812000u, nt, sizeof nt, 0) && !phys_rw(g_base + 0xE811800u, &nu, 4, 0)) {
+                        memset(ntz, 0, sizeof ntz);
+                        phys_rw(g_base + 0xE812000u, ntz, sizeof ntz, 1); phys_rw(g_base + 0xE811800u, z2, 8, 1);
+                        for (int i = 0; i < 4096; i++) {
+                            if (!nt[2 * i] || !nt[2 * i + 1]) continue;
+                            int k; for (k = 0; k < pn && prva[k] != nt[2 * i]; k++) ;
+                            if (k == pn) { if (pn >= 3000) continue; prva[pn] = nt[2 * i]; pcnt[pn++] = 0; }
+                            pcnt[k] += nt[2 * i + 1];
+                        }
+                        if (nu >= 3000) fprintf(g_wt_log, "NFULL\n");
+                    }
+                    if (g_wt_mark != pphase) {
+                        for (int k = 0; k < pn; k++) fprintf(g_wt_log, "NA %d %x %u\n", pphase, prva[k], pcnt[k]);
+                        pn = 0; pphase = g_wt_mark;
+                    }
+                }
+                {   /* probe counts this window: N <15 counts> (native 0x6D89450 points, then the request chain) */
+                    uint32_t nc[26], nz[26];
+                    if (!phys_rw(g_base + 0xE811000u, nc, sizeof nc, 0)) {
+                        int any = 0; for (int q = 1; q < 24; q++) any |= nc[q] != 0;
+                        any |= nc[0] != 0;
+                        if (any) {
+                            memset(nz, 0, sizeof nz); phys_rw(g_base + 0xE811000u, nz, 24 * 4, 1);
+                            fprintf(g_wt_log, "N");
+                            for (int q = 0; q < 24; q++) fprintf(g_wt_log, " %u", nc[q]);
+                            fprintf(g_wt_log, " | st28 %d arg %d", (int)nc[24], (int)nc[25]);
+                            fprintf(g_wt_log, "\n");
+                        }
+                    }
+                }
+                {   /* pick-request constructor calls: R <seq> <rdi> <rsi> <rdx> | <return> <rbp chain...> */
+                    static uint32_t lrc;
+                    uint32_t rc = 0; static uint64_t ring[16 * 16];
+                    if (!phys_rw(g_base + 0xE810300u, &rc, 4, 0) && rc != lrc && !phys_rw(g_base + 0xE810400u, ring, sizeof ring, 0)) {
+                        uint32_t from = rc - lrc > 16 ? rc - 16 : lrc;
+                        for (uint32_t q = from + 1; q <= rc; q++) {
+                            uint64_t *r = ring + (q & 15) * 16;
+                            fprintf(g_wt_log, "R %u %llx %llx %llx |", (unsigned)r[0], (unsigned long long)r[1], (unsigned long long)r[2], (unsigned long long)r[3]);
+                            for (int k = 4; k < 16; k++) fprintf(g_wt_log, " %llx", (unsigned long long)(r[k] >= g_base && r[k] < g_base + 0x10000000u ? r[k] - g_base : r[k]));
+                            fprintf(g_wt_log, "\n");
+                        }
+                        lrc = rc;
+                    }
+                }
+                {   /* queued objects updated by 0x1ED9ED0 this window: Q only when new or changed */
+                    static uint8_t qt[112 * 48], qz[112 * 48 + 8];
+                    static struct { uint64_t o; uint32_t v[6]; } seen[1024]; static int nseen;
+                    uint32_t qu[2] = { 0, 0 };
+                    if (!phys_rw(g_base + 0xE83DF00u, qu, 8, 0) && !phys_rw(g_base + 0xE83C900u, qt, sizeof qt, 0)) {
+                        memset(qz, 0, sizeof qz);
+                        phys_rw(g_base + 0xE83C900u, qz, sizeof qt, 1); phys_rw(g_base + 0xE83DF00u, qz, 8, 1);
+                        if (qu[0] > 112) qu[0] = 112;
+                        for (uint32_t i = 0; i < qu[0]; i++) {
+                            uint8_t *e = qt + i * 48; uint64_t o = *(uint64_t *)e, p50 = *(uint64_t *)(e + 8);
+                            uint32_t *d = (uint32_t *)(e + 16);   /* vt id smask c8 cnt ec f14c args */
+                            if (!o) continue;
+                            uint32_t key[6] = { d[0], d[1], d[2], d[3], d[5], d[6] };
+                            int k; for (k = 0; k < nseen && seen[k].o != o; k++) ;
+                            if (k < nseen && !memcmp(seen[k].v, key, sizeof key)) continue;
+                            if (k == nseen) { if (nseen < 1024) nseen++; else k = (int)(o >> 4) & 1023; }
+                            seen[k].o = o; memcpy(seen[k].v, key, sizeof key);
+                            fprintf(g_wt_log, "Q %llx %llx vt %x id %08x st %x c8 %08x n %u c %x f %x a %08x\n", (unsigned long long)o,
+                                    (unsigned long long)p50, d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]);
+                        }
+                        if (qu[1]) fprintf(g_wt_log, "QDROP %u\n", qu[1]);
+                    }
+                }
+                {   /* callers of the listed functions: C <callee key> <caller key> <count> */
+                    static uint32_t rt[512 * 4], rz2[512 * 4];
+                    uint32_t ru = 0, z2 = 0;
+                    if (!phys_rw(g_base + 0xE83A800u, rt, sizeof rt, 0) && !phys_rw(g_base + 0xE82028Cu, &ru, 4, 0)) {
+                        memset(rz2, 0, sizeof rz2);
+                        phys_rw(g_base + 0xE83A800u, rz2, sizeof rz2, 1); phys_rw(g_base + 0xE82028Cu, &z2, 4, 1);
+                        for (int i = 0; i < 512; i++)
+                            if (rt[4 * i] && rt[4 * i + 2]) fprintf(g_wt_log, "C %08x %08x %u\n", rt[4 * i], rt[4 * i + 1], rt[4 * i + 2]);
+                    }
+                }
+            }
+        }
+    }
+    fflush(g_wt_log);
+}
+
+/* ------------------------------------------------------------ Weapon snapshot (diagnostic, payload only, opt-in)
+   On only while /data/vi-patch/weaponsnap.on exists. Each L3 + R3 takes two samples (1 s apart) of the game's
+   .data/.bss (RVA 0xA3F0000..0xE7C8000) and of the player's ped object ([0xDCDBCB0], 0x3000 B) plus the objects its
+   pointers lead to (0x1000 B each). Press 1 = outside the house (gun works), 2 = inside the house area (blocked),
+   3 = outside again. Kept: 32-bit words that are steady within each press, differ inside, and are back outside.
+   Result: /data/vi-patch/weaponsnap.txt. Read only: nothing in the game is written. */
+#define WS_FLAG  DIR_ "/weaponsnap.on"
+#define WS_OUT   DIR_ "/weaponsnap.txt"
+#define WS_G0    0xA3F0000u
+#define WS_G1    0xE7C8000u
+#define WS_GN    ((WS_G1 - WS_G0) / 4u)
+#define WS_PED   0xDCDBCB0u
+#define WS_OBJN  640
+#define WS_OBJW  1024u                       /* words per object slot (0x1000 B) */
+#define WS_HN    (WS_OBJN * WS_OBJW)
+#define WS_N     (WS_GN + WS_HN)
+#define WS_CMAX  400000
+#define WS_CH    0x4000u
+struct wsc { uint32_t idx, a, b; };
+static uint32_t *g_ws_a; static uint8_t *g_ws_bad; static struct wsc *g_ws_c;
+static int g_ws_nc, g_ws_full, g_ws_phase, g_ws_req, g_ws_pad, g_ws_nobj;
+static uint64_t g_ws_obj[WS_OBJN]; static uint32_t g_ws_from[WS_OBJN];
+static void ws_free(void) { free(g_ws_a); free(g_ws_bad); free(g_ws_c); g_ws_a = NULL; g_ws_bad = NULL; g_ws_c = NULL; g_ws_nc = 0; g_ws_full = 0; g_ws_nobj = 0; }
+static int ws_isbad(uint32_t i) { return g_ws_bad[i >> 3] & (1u << (i & 7)); }
+static void ws_setbad(uint32_t i) { g_ws_bad[i >> 3] |= (uint8_t)(1u << (i & 7)); }
+/* one pass over all words: phase p (1..3), sample s (1..2) */
+static void ws_chunk(uint32_t idx0, const uint32_t *w, int ok, uint32_t nw, int p, int s, int *cur, struct wsc *out, int *nout) {
+    if (p == 1 && s == 1) {
+        if (ok) memcpy(g_ws_a + idx0, w, nw * 4); else { memset(g_ws_a + idx0, 0, nw * 4); for (uint32_t k = 0; k < nw; k++) ws_setbad(idx0 + k); }
+        return;
+    }
+    if (p == 1) { for (uint32_t k = 0; k < nw; k++) if (!ok || w[k] != g_ws_a[idx0 + k]) ws_setbad(idx0 + k); return; }
+    if (p == 2 && s == 1) {
+        if (!ok) return;
+        for (uint32_t k = 0; k < nw; k++) {
+            uint32_t i = idx0 + k;
+            if (ws_isbad(i) || w[k] == g_ws_a[i]) continue;
+            if (g_ws_nc >= WS_CMAX) { g_ws_full = 1; return; }
+            g_ws_c[g_ws_nc].idx = i; g_ws_c[g_ws_nc].a = g_ws_a[i]; g_ws_c[g_ws_nc].b = w[k]; g_ws_nc++;
+        }
+        return;
+    }
+    /* filter the sorted candidate list: keep those inside [idx0, idx0 + nw) that pass */
+    while (*cur < g_ws_nc && g_ws_c[*cur].idx < idx0 + nw) {
+        struct wsc c = g_ws_c[(*cur)++];
+        if (c.idx < idx0) continue;
+        uint32_t v = w[c.idx - idx0];
+        int keep = ok && (p == 2 ? v == c.b : v == c.a);
+        if (keep) out[(*nout)++] = c;
+    }
+}
+static void ws_pass(int p, int s) {
+    static uint32_t buf[WS_CH / 4];
+    int cur = 0, nout = 0;
+    struct wsc *out = g_ws_c;                 /* filtering writes in place: out index never passes cur */
+    for (uint32_t off = 0; off < WS_G1 - WS_G0; off += WS_CH) {
+        uint32_t len = WS_G1 - WS_G0 - off; if (len > WS_CH) len = WS_CH;
+        int ok = !phys_rw(g_base + WS_G0 + off, buf, len, 0);
+        ws_chunk(off / 4, buf, ok, len / 4, p, s, &cur, out, &nout);
+    }
+    for (int o = 0; o < WS_OBJN; o++) {
+        int ok = o < g_ws_nobj && !phys_rw(g_ws_obj[o], buf, WS_OBJW * 4, 0);
+        if (o >= g_ws_nobj) memset(buf, 0, sizeof buf);
+        ws_chunk(WS_GN + (uint32_t)o * WS_OBJW, buf, ok, WS_OBJW, p, s, &cur, out, &nout);
+    }
+    if (p >= 2 && !(p == 2 && s == 1)) g_ws_nc = nout;
+}
+static void ws_objects(void) {               /* the ped (3 slots) and the objects its pointers lead to */
+    uint64_t ped = 0; static uint64_t pw[0x3000 / 8];
+    g_ws_nobj = 0;
+    if (phys_rw(g_base + WS_PED, &ped, 8, 0) || !ped) { lg("Weapon snapshot: no player ped at [0x%x]", WS_PED); return; }
+    for (int k = 0; k < 3; k++) { g_ws_obj[g_ws_nobj] = ped + (uint64_t)k * 0x1000; g_ws_from[g_ws_nobj++] = 0xFFFF0000u | (uint32_t)k; }
+    if (phys_rw(ped, pw, sizeof pw, 0)) { lg("Weapon snapshot: ped %llx unreadable", (unsigned long long)ped); return; }
+    for (uint32_t i = 0; i < sizeof pw / 8 && g_ws_nobj < WS_OBJN; i++) {
+        uint64_t v = pw[i]; uint8_t t;
+        if (!v || (v & 7) || v < 0x100000000ull || v >> 40 || (v >= g_base && v < g_base + 0x10000000ull)) continue;
+        if (v >= ped && v < ped + 0x3000) continue;
+        int dup = 0; for (int j = 3; j < g_ws_nobj; j++) if (g_ws_obj[j] == v) { dup = 1; break; }
+        if (dup || phys_rw(v, &t, 1, 0)) continue;
+        g_ws_obj[g_ws_nobj] = v; g_ws_from[g_ws_nobj++] = i * 8;
+    }
+    lg("Weapon snapshot: ped %llx, %d objects", (unsigned long long)ped, g_ws_nobj);
+}
+static void ws_write(void) {
+    FILE *f = fopen(WS_OUT, "w");
+    if (!f) return;
+    fprintf(f, "# VI-Patch %s weapon snapshot. %d words steady, changed in the house, back outside%s\n", VERSION, g_ws_nc, g_ws_full ? " (list was full)" : "");
+    fprintf(f, "# G <rva> <outside> <house>   |   H <object> <offset> <outside> <house>   |   O <object> <address> <from ped offset (ffff000k = ped part k)>\n");
+    for (int o = 0; o < g_ws_nobj; o++) fprintf(f, "O %d %llx %x\n", o, (unsigned long long)g_ws_obj[o], g_ws_from[o]);
+    int n = 0;
+    for (int i = 0; i < g_ws_nc && n < 50000; i++, n++) {
+        struct wsc c = g_ws_c[i];
+        if (c.idx < WS_GN) fprintf(f, "G %x %08x %08x\n", WS_G0 + c.idx * 4, c.a, c.b);
+        else { uint32_t h = c.idx - WS_GN; fprintf(f, "H %u %x %08x %08x\n", h / WS_OBJW, (h % WS_OBJW) * 4, c.a, c.b); }
+    }
+    fclose(f);
+}
+static void ws_pad(void) {                    /* every 50 ms: L3 + R3 = next press */
+    if (access(WS_FLAG, F_OK) || g_wt == 1 || !access(DIR_ "/weapontest.on", F_OK)) return;
+    uint32_t h = 0;
+    if (phys_rw(g_base + PAD0_HELD, &h, 4, 0)) return;
+    int both = (h & 0x600u) == 0x600u;
+    if (both && !g_ws_pad && !g_ws_req) g_ws_req = 1;
+    g_ws_pad = both;
+}
+static void ws_tick(void) {                   /* once a second from game_loop: does the work of a press */
+    if (!g_ws_req || !g_game) return;
+    g_ws_req = 0;
+    int p = ++g_ws_phase;
+    if (p == 1) {
+        ws_free();
+        g_ws_a = malloc((size_t)WS_N * 4); g_ws_bad = calloc(WS_N / 8 + 1, 1); g_ws_c = malloc(sizeof(struct wsc) * WS_CMAX);
+        if (!g_ws_a || !g_ws_bad || !g_ws_c) { ws_free(); g_ws_phase = 0; notify("Weapon snapshot: not enough memory"); lg("Weapon snapshot: malloc failed"); return; }
+        ws_objects();
+    }
+    notify("Weapon snapshot %d: reading, stand still...", p);
+    int64_t t0 = now_ms();
+    ws_pass(p, 1); usleep(1000000); ws_pass(p, 2);
+    lg("Weapon snapshot %d: done in %lld ms, %d candidates%s", p, (long long)(now_ms() - t0), g_ws_nc, g_ws_full ? " (full)" : "");
+    if (p == 1) notify("Weapon snapshot 1 done. Now walk into the house area (gun blocked) and press L3+R3");
+    else if (p == 2) notify("Weapon snapshot 2 done (%d changes). Now walk out (gun works) and press L3+R3", g_ws_nc);
+    else { ws_write(); notify("Weapon snapshot done: %d values, saved weaponsnap.txt", g_ws_nc); lg("Weapon snapshot: %d results written", g_ws_nc); ws_free(); g_ws_phase = 0; }
+}
+
+/* ------------------------------------------------------------ Weapon force test (diagnostic, payload only, opt-in)
+   On only while /data/vi-patch/weapontest.on exists. Candidates from the weapon snapshot (weapontest_table.inc):
+   values that were 0/1 or flags outside the house and changed inside. L3 + R3 steps through: 1 = all candidates,
+   2..7 = global groups 1..6, 8 = ped flags object (ped+0x338), 9 = other ped objects, then off. While a step is on,
+   the payload writes the outside value into those addresses every 50 ms. Writes game memory: the game may crash. */
+#define WF_FLAG DIR_ "/weapontest.on"
+#define WF_PED  0xDCDBCB0u
+struct wfe { int heap; uint32_t a, off, v; int grp; };
+static const struct wfe WF[] = {
+#include "weapontest_table.inc"
+};
+#define WF_N (int)(sizeof WF / sizeof WF[0])
+#define WF_STEPS 10
+static int g_wf_step, g_wf_pad;
+/* step -> table group: 1 ped flags (7), 2 ped objects (8), 3..8 global groups 1..6 (1.9.9q-wf2: no "all" step,
+   it froze the game) */
+static int wf_group(int step) { return step + 9; }   /* wf4: steps 1..9 = the nine values of global group 6 (it froze the game in wf3), one per step */
+static void wf_note(int step) {               /* the step is saved before any write: after a crash it tells which one */
+    FILE *f = fopen(DIR_ "/weapontest_last.txt", "w");
+    if (f) { fprintf(f, "%d\n", step); fclose(f); }
+}
+static void wf_pad(void) {                    /* every 50 ms */
+    if (access(WF_FLAG, F_OK)) { g_wf_step = 0; return; }
+    uint32_t h = 0;
+    if (phys_rw(g_base + PAD0_HELD, &h, 4, 0)) return;
+    int both = (h & 0x600u) == 0x600u;
+    if (both && !g_wf_pad) {
+        g_wf_step = (g_wf_step + 1) % (WF_STEPS + 1);
+        wf_note(g_wf_step);
+        lg("Weapon test: step %d (group %d)", g_wf_step, g_wf_step ? wf_group(g_wf_step) : 0);
+        if (!g_wf_step) notify("Weapon test: off (game values)");
+        else { int gi = -1; for (int k = 0; k < WF_N; k++) if (WF[k].grp == wf_group(g_wf_step)) gi = k;
+               notify("Weapon test step %d of %d on (%x). Open the weapon wheel", g_wf_step, WF_STEPS - 1, gi >= 0 ? WF[gi].a : 0); }
+        if (g_wf_step == WF_STEPS) { g_wf_step = 0; notify("Weapon test: all steps done, off"); }
+    }
+    g_wf_pad = both;
+    if (!g_wf_step) return;
+    int grp = wf_group(g_wf_step);
+    uint64_t ped = 0;
+    if (grp >= 7 && (phys_rw(g_base + WF_PED, &ped, 8, 0) || !ped)) return;
+    for (int i = 0; i < WF_N; i++) {
+        const struct wfe *e = &WF[i];
+        if (e->grp != grp) continue;
+        uint64_t at;
+        if (!e->heap) at = g_base + e->a;
+        else {
+            uint64_t obj = 0;
+            if (phys_rw(ped + e->a, &obj, 8, 0) || !obj || (obj & 7) || obj < 0x100000000ull) continue;
+            at = obj + e->off;
+        }
+        uint32_t cur = 0;
+        if (phys_rw(at, &cur, 4, 0) || cur == e->v) continue;
+        uint32_t v = e->v; phys_rw(at, &v, 4, 1);
+    }
+}
+/* ------------------------------------------------------------ Native off test (diagnostic build)
+   Weapon wheel / draw check test (native value trace 2026-12-08: native 0x6d7ccc0 answers 0 for the guns in the house,
+   1 outside; it ends in 0x3b0e580 -> 0x1ae39c0, the game's "may this ped use this weapon" check, 31 callers).
+   L3+R3 steps: 1 = native 0x6d7ccc0 always answers 1; 2 = that + 0x1ae39c0 answers "yes" for any real weapon;
+   3 = only 0x1ae39c0; 0 = all back to the original bytes. */
+struct ntp { uint32_t rva; uint8_t len; uint8_t stub[16]; };
+static const struct ntp NT_P[] = {
+    { 0x6d7ccc0, 12, { 0x48, 0x8b, 0x47, 0x08, 0x48, 0xc7, 0x00, 0x01, 0x00, 0x00, 0x00, 0xc3 } },  /* mov rax,[rdi+8]; mov qword [rax],1; ret */
+    { 0x1ae39c0, 7,  { 0x48, 0x85, 0xf6, 0x0f, 0x95, 0xc0, 0xc3 } },                               /* test rsi,rsi; setne al; ret */
+};
+#define NT_N ((int)(sizeof NT_P / sizeof NT_P[0]))
+static const uint8_t NT_ON[4] = { 0, 1, 3, 2 };       /* bit mask of NT_P entries switched on per step */
+static uint8_t g_nt_orig[NT_N][16];
+static int g_nt_step = 0, g_nt_pad = 0, g_nt_saved = 0;
+static void nt_set(int i, int on) {
+    uint8_t cur[16];
+    const struct ntp *e = &NT_P[i];
+    if (phys_rw(g_base + e->rva, cur, e->len, 0)) return;
+    if (on) {
+        if (memcmp(cur, e->stub, e->len) == 0) return;
+        if (memcmp(cur, g_nt_orig[i], e->len)) { lg("Weapon check test: 0x%x changed, not touched", e->rva); return; }
+        phys_rw(g_base + e->rva, (void *)e->stub, e->len, 1);
+    } else if (memcmp(cur, e->stub, e->len) == 0) {
+        phys_rw(g_base + e->rva, g_nt_orig[i], e->len, 1);
+    }
+}
+static void nt_apply(int step) {
+    if (!g_nt_saved) {
+        for (int i = 0; i < NT_N; i++)
+            if (phys_rw(g_base + NT_P[i].rva, g_nt_orig[i], NT_P[i].len, 0) || g_nt_orig[i][0] != 0x55) {
+                lg("Weapon check test: could not save 0x%x, test not run", NT_P[i].rva); return;
+            }
+        g_nt_saved = 1;
+    }
+    kill(g_pid, SIGSTOP); usleep(5000);
+    for (int i = 0; i < NT_N; i++) nt_set(i, (NT_ON[step] >> i) & 1);
+    kill(g_pid, SIGCONT);
+}
+static void nt_pad(void) {
+    uint32_t h = 0;
+    if (!g_game || phys_rw(g_base + PAD0_HELD, &h, 4, 0)) return;
+    int both = (h & 0x600u) == 0x600u;
+    if (both && !g_nt_pad) {
+        static const char *what[4] = { "all back to normal", "wheel answer forced", "wheel answer + weapon check forced",
+                                       "only the weapon check forced" };
+        g_nt_step = (g_nt_step + 1) % 4;
+        nt_apply(g_nt_step);
+        FILE *f = fopen(DIR_ "/weaponcheck_last.txt", "w");
+        if (f) { fprintf(f, "%d\n", g_nt_step); fclose(f); }
+        notify("Weapon check test: step %d, %s", g_nt_step, what[g_nt_step]);
+        lg("Weapon check test: step %d", g_nt_step);
+    }
+    g_nt_pad = both;
+}
+
 static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     int64_t cave_at = 0;
     g_pid = pid; g_base = base; g_game = 1; g_cave = 0; g_mem_t = g_mem_p = 0; g_own_last = 0xffffffffu; memset(g_tog_last, 0xff, sizeof g_tog_last); g_uw_last = -1; g_mb_on = -1; g_mb_saved = 0; g_hz_state = 0; g_hz_nre = 0; g_pad_state = 0; g_hz_arms = 0; g_rows_reset = 0; g_wx_last = 0; g_td_last = 0; g_sn_last = 0; g_fc_init = 0; g_gy_init = 0;
@@ -2980,6 +4065,8 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
             if (proc_cr3(g_pid) != g_cr3) { alive = 0; break; }   /* game gone: never walk its freed page tables */
             rc_pad();
             crm_tick();
+            wt_pad();
+            wt_tick();
             if (g_game && g_rc_state == 2 && g_ri == 1) ri_label();   /* new song text within 50 ms (was 250 ms) */
             lv_tick();
             if (now_ms() >= cf_at) { cf_at = now_ms() + 100; cf_tick(); }
@@ -2988,6 +4075,8 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
         if (!alive) break;
     }
     g_game = g_cave = 0; g_mem_t = g_mem_p = 0; g_own = g_own_pending = 0;
+    g_ws_phase = 0; g_ws_req = 0; ws_free(); g_wf_step = 0; g_nt_step = 0; g_nt_saved = 0;
+    g_br_prog = 0; g_wt = 0; if (g_wt_log) { fclose(g_wt_log); g_wt_log = NULL; }
     if (g_rc_play) { player_cmd("pause"); g_rc_play = 0; lg("Radio: game closed while Custom played: player pause"); }
     lg("GTA VI closed: waiting for the next launch");
 }

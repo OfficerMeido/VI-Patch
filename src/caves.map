@@ -38,6 +38,7 @@ text   | 0x8F6AB60 | 0x8F6AB9B   | Dismemberment 25%      | dism     | asm/gore_
 text   | 0x8F6AB60 | 0x8F6AB9B   | Dismemberment 50%      | dism     | asm/gore_dm_xml.asm (IMM 0.5), XML only
 text   | 0x8F6AB60 | 0x8F6AB9B   | Dismemberment 100%     | dism     | asm/gore_dm_xml.asm (IMM 1.0), XML only
 text   | 0x8F6ABA0 | 0x8F6ABBA   | No criminal profile    |          | asm/profile_lock.asm (site 0x5E29B10 crime + 6 B site 0x1642672 jbe->jmp, tier always 7, zero on the stack), XML + payload
+text   | 0x8F6ABC0 | 0x8F6ABD6   | Weapons anywhere       |          | zone rule filter (skip rule 3), 22 B, site 0x2C7135E, XML + payload
 text   | 0x8F6AC00 | 0x8F6AD1E   | Mandy replaces Lucia   | charswap | asm/swapstream.asm
 text   | 0x8F6AC00 | 0x8F6AD1E   | Vicky replaces Lucia   | charswap | asm/swapstream.asm
 text   | 0x8F6AE00 | 0x8F6AE6D   | No clothing            |          |
@@ -116,3 +117,15 @@ own    | 0xE806000 | 0xE806C00   | Body Shape engine      |          | state blo
 own    | 0xE808000 | 0xE809C00   | Combat Ready Mandy     |          | mandy/mandy.c, 6151 B (hook 1: call at 0x6C7C29B -> entry 0xE808F7C; hook 2: jump at 0x5C38F5F -> guard 0xE808D2E)
 own    | 0xE80A0C0 | 0xE80A560   | Combat Ready Mandy     |          | swap state (struct State, moved from 0xE7C7EC0) + 4 diagnostic counters (1.9.9g)
 own    | 0xE803000 | 0xE803040   | Dismemberment          |          | gDM cave asm/gore_dm_own.asm 54 B + DM_CH float at 0xE803038 (dm_tick)
+own    | 0xE820000 | 0xE8201D0   | Weapon trace           |          | asm/weapontrace2.asm 451 B; hook: lock 0x1050, instruction at 0x1069 (diagnostic, needs weapontrace.on)
+own    | 0xE820200 | 0xE82020C   | Weapon trace           |          | u32 enable, u32 entries used, u32 sig entries used
+own    | 0xE821000 | 0xE831000   | Weapon trace           |          | count table 8192 x {u32 rva, u32 count}
+own    | 0xE831000 | 0xE832000   | Weapon trace           |          | whitelist 1024 x u32 return rva
+own    | 0xE832000 | 0xE83A000   | Weapon trace           |          | argument tuples 512 x 64 B
+own  | 0xE820B00 | 0xE820D20 | diag: call trace cave (calltrace.asm)
+own  | 0xE820E00 | 0xE820F48 | diag: callback slot snapshot
+own  | 0xE820F80 | 0xE820FAC | diag: callback slot capture cave (slotcap.asm)
+own    | 0xE81F800 | 0xE81F821   | Weapons anywhere       |          | 'may A attack B' 0x2C48330 -> yes for the player (asm/atkplayer.asm)
+own    | 0xE81F840 | 0xE81F889   | Weapons anywhere       |          | weapon-type filter 0x1ECD710 -> allowed for the player (asm/weapallowed.asm)
+own    | 0xE81F8A0 | 0xE81F8C2   | Weapons anywhere       |          | shot-blocked check 0xA37A40 -> no for the player (asm/shotgate.asm)
+own    | 0xE81F900 | 0xE81F90C   | Weapons anywhere       |          | three u32 counters written by the caves above
