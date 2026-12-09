@@ -64,4 +64,4 @@ print('rows with a missing text:',bad)
 # 2) cave jump and chain
 cv=rd(0x8f6b8b1,13); print('cave @8b1:',cv.hex())
 rel=struct.unpack('<i',cv[1:5])[0]; print('  jmp ->',hex(0x8f6b8b1+5+rel))
-open('/tmp/ch.bin','wb').write(rd(0x8f6b992,62))
+open('/tmp/ch.bin','wb').write(rd(0x8f6b500,62))
