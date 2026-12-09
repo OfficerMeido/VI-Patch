@@ -44,6 +44,7 @@ text   | 0x8F6AE00 | 0x8F6AE6D   | No clothing            |          |
 text   | 0x8F6AE70 | 0x8F6AFE0   | Custom radio           |          | radioinject/icon.ld icon hook, 312 B used. Stays here: in the own block the game closed on wheel scroll (it starts a game thread)
 text   | 0x8F6B000 | 0x8F6B3B1   | Freecam                |          | asm/freecam.asm
 text   | 0x8F6B400 | 0x8F6B4D7   | Mandy replaces Lucia   | charswap | asm/skinsave.asm (clothing keeps head, hair, hair colour and body skin), then asm/identity.asm (player_lucia id only)
+text   | 0x8F6B992 | 0x8F6BBED   | Mandy replaces Lucia   | charswap | asm/wardrobe.asm (keeps her clothes when switching to Jason)
 text   | 0x8F6B700 | 0x8F6B744   | Custom radio           |          | radio/custom/offcave.asm (clone mode: tv.txt; written by radiocustom.elf)
 text   | 0x8F6B780 | 0x8F6B880   | Custom radio           |          | radio/custom/skipcave.asm (clone mode: tv.txt; written by radiocustom.elf)
 text   | 0x8F6B880 | 0x8F6B992   | Unlock hidden settings | nm       | names cave 2 / owntab. Two spots of it (0x8F6B8B1 13 B, 0x8F6B95D 4 B) are rewritten by "Breast settings" after it (same tag nm: written one after the other, both on)
@@ -51,8 +52,8 @@ text   | 0x8F6B8B1 | 0x8F6B8BE   | Breast settings        | nm       | jump into
 text   | 0x8F6B8B1 | 0x8F6B8BE | Mandy outfits & hair   | nm       | jump into the chain code (same lines as Breast settings: either one brings them)
 text   | 0x8F6B95D | 0x8F6B961   | Breast settings        | nm       | new ROWTAB displacement (stock: old ROWTAB)
 text   | 0x8F6B95D | 0x8F6B961 | Mandy outfits & hair   | nm       | new ROWTAB displacement (same as Breast settings)
-text   | 0x8F6B992 | 0x8F6B9D0 | Breast settings        | rows     | text lookup chain: searches text table 2, else the original prologue (asm chain.asm, 62 B)
-text   | 0x8F6B992 | 0x8F6B9D0 | Mandy outfits & hair   | rows     | same chain code (either group brings it)
+text   | 0x8F6B500 | 0x8F6B53E | Breast settings        | rows     | text lookup chain: searches text table 2, else the original prologue (asm chain.asm, 62 B)
+text   | 0x8F6B500 | 0x8F6B53E | Mandy outfits & hair   | rows     | same chain code (either group brings it)
 text   | 0x8F6BC00 | 0x8F6BDD0   | Gyro aim               |          | XML build (gyro/xml .text2, 458 B used)
 text   | 0x8F6BE00 | 0x8F6BEF0   | 120 Hz                 |          | hz120/hzopen.asm
 text   | 0x8F6BF00 | 0x8F6BF5A   | No Bloom               |          |
@@ -115,3 +116,7 @@ own    | 0xE802D00 | 0xE802F40   | Custom radio           |          | iconpick 
 own    | 0xE804000 | 0xE805800   | Body Shape engine      |          | breast/breast.c code 4665 B (entry at 0xE804000), hooked at 0x6B5D311 (GET_ENTITY_COORDS handler lock call)
 own    | 0xE806000 | 0xE806C00   | Body Shape engine      |          | state block BS_t (0x960 B; breast.c: items, ready outfit request, scan scratch)
 own    | 0xE803000 | 0xE803040   | Dismemberment          |          | gDM cave asm/gore_dm_own.asm 54 B + DM_CH float at 0xE803038 (dm_tick)
+own    | 0xE81F800 | 0xE81F821   | Weapons anywhere       |          | 'may A attack B' 0x2C48330 -> yes for the player (asm/atkplayer.asm)
+own    | 0xE81F840 | 0xE81F889   | Weapons anywhere       |          | weapon-type filter 0x1ECD710 -> allowed for the player (asm/weapallowed.asm)
+own    | 0xE81F8A0 | 0xE81F8C2   | Weapons anywhere       |          | shot-blocked check 0xA37A40 -> no for the player (asm/shotgate.asm)
+own    | 0xE81F900 | 0xE81F90C   | Weapons anywhere       |          | three u32 counters written by the caves above
