@@ -13,8 +13,11 @@
 ; Lucia stayed. After a saved look the outfit is also streamed out, so (2) fails and cave 2 never asks for it.
 ;
 ; Fix, three jumps into this cave (each over whole instructions of cave 2):
-;   0x8F69BA9 on_enter  (mov r12,[0xDCDBCB0], 7 bytes): a new player ped opens a window of WINDOW cave 2 runs
-;                       (~20 s); every run counts it down.
+;   0x8F69BA9 on_enter  (mov r12,[0xDCDBCB0], 7 bytes): the Mandy build jumps to asm/wardrobe.asm. That cave
+;                       opens the window of WINDOW cave 2 runs (~20 s) on a load. A switch between the two
+;                       protagonists leaves it closed, and while it is closed her worn pieces are copied into
+;                       the appearance table the switch rebuilds from. The Vicky build keeps the 1.1 on_enter
+;                       and opens the window on any new player ped. Every run counts the window down.
 ;   0x8F69E8E classify  (test eax,eax / je / cmp eax,r15d, 7 bytes; cave 2's "is this item's set foreign" helper,
 ;                       ZF=1 = foreign): inside the window every set but 0 and the default outfit is foreign, so any
 ;                       look without the default outfit is replaced (cave 2 already leaves a ped that wears the
@@ -99,6 +102,7 @@ request:
         times 0xC0 - ($ - $$) db 0xCC
 ; ---- +0xC0, from 0x8F69BA9 (after cave 2's lock call: rax rcx rdx rsi rdi r8-r11 and flags are free; test r12,r12
 ; follows)
+%ifdef VICKY
 on_enter:
         mov     r12, [rel RVA(0xDCDBCB0)]       ; the replaced instruction: player ped
         cmp     r12, [rel RVA(LASTPED)]
@@ -110,6 +114,11 @@ on_enter:
         je      .back
         dec     dword [rel RVA(LEFT)]
 .back:  jmp     RVA(0x8F69BB0)
+%else
+on_enter:
+        jmp     0x8F6B992                       ; asm/wardrobe.asm: r12 = player ped, then back to 0x8F69BB0.
+                                                ; rsp is 0 mod 16 here (cave 2 has just returned from its lock call).
+%endif
 
         times 0x100 - ($ - $$) db 0xCC
 ; ---- +0x100, from 0x8F69E8E: cave 2's helper (called; eax = an item's set, r15d = default outfit; may change ecx,
