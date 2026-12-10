@@ -2,7 +2,7 @@
 ; (org 0: every RVA target is written as RVA - CAVE so the rip-relative displacement comes out right)
 bits 64
 org 0
-%define CAVE 0x8F6B500
+%define CAVE 0x8F6B660
 %define T2 0xE7C5C30
 %define HIT  0xE7C7010
 %define BACK 0x1F6B348
