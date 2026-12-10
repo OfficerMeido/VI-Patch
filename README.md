@@ -92,9 +92,38 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
   <tr><td align="center"><a href="images/color-filter/off.jpg"><img src="images/color-filter/off.jpg" width="260" alt="0 Off (the game)"></a><br>0 Off (the game)</td><td align="center"><a href="images/color-filter/vice-neon.jpg"><img src="images/color-filter/vice-neon.jpg" width="260" alt="1 Vice Neon"></a><br>1 Vice Neon</td><td align="center"><a href="images/color-filter/miami-pink.jpg"><img src="images/color-filter/miami-pink.jpg" width="260" alt="2 Miami Pink"></a><br>2 Miami Pink</td></tr>
   <tr><td align="center"><a href="images/color-filter/mexico-filter.jpg"><img src="images/color-filter/mexico-filter.jpg" width="260" alt="3 Mexico Filter"></a><br>3 Mexico Filter</td><td align="center"><a href="images/color-filter/golden-hour.jpg"><img src="images/color-filter/golden-hour.jpg" width="260" alt="4 Golden Hour"></a><br>4 Golden Hour</td><td align="center"><a href="images/color-filter/synthwave.jpg"><img src="images/color-filter/synthwave.jpg" width="260" alt="5 Synthwave"></a><br>5 Synthwave</td></tr>
   <tr><td align="center"><a href="images/color-filter/noir.jpg"><img src="images/color-filter/noir.jpg" width="260" alt="6 Noir"></a><br>6 Noir</td><td align="center"><a href="images/color-filter/old-film.jpg"><img src="images/color-filter/old-film.jpg" width="260" alt="7 Old Film"></a><br>7 Old Film</td><td align="center"><a href="images/color-filter/night-vision.jpg"><img src="images/color-filter/night-vision.jpg" width="260" alt="8 Night Vision"></a><br>8 Night Vision</td></tr>
-  <tr><td align="center"><a href="images/color-filter/bleach.jpg"><img src="images/color-filter/bleach.jpg" width="260" alt="9 Bleach"></a><br>9 Bleach</td><td align="center"><a href="images/color-filter/cold-blue.jpg"><img src="images/color-filter/cold-blue.jpg" width="260" alt="10 Cold Blue"></a><br>10 Cold Blue</td><td align="center"><a href="images/color-filter/matrix.jpg"><img src="images/color-filter/matrix.jpg" width="260" alt="11 Matrix"></a><br>11 Matrix</td></tr>
-  </table>
+  <tr><td align="center"><a href="images/color-filter/bleach.jpg"><img src="images/color-filter/bleach.jpg" width="260" alt="9 Bleach"></a><br>9 Bleach</td><td align="center"><a href="images/color-filter/cold-blue.jpg"><img src="images/color-filter/cold-blue.jpg" width="260" alt="10 Cold Blue"></a><br>10 Cold Blue</td><td align="center"><a href="images/color-filter/matrix.jpg"><img src="images/color-filter/matrix.jpg" width="260" alt="11 Matrix"></a><br>11 Matrix</td></tr></table>
 
+
+- **Breast settings(payload only)**: added 5 sliders to adjust breasts,example settings.(Made using claude.ai)
+
+- <table>
+    <tr>
+      <td align="center">Breast Volume</td>
+      <td align="center">4</td>
+    </tr>
+    <tr>
+      <td align="center">Breast Spacing</td>
+      <td align="center">10</td>
+    </tr>
+    <tr>
+      <td align="center">Breast Height</td>
+      <td align="center">8</td>
+    </tr>
+    <tr>
+      <td align="center">Breast Volume</td>
+      <td align="center">7</td> </tr> 
+    <tr>
+      <td align="center">Breast Lift</td>
+      <td align="center">6</td> </tr></table>
+      
+- **Weapons anywhere**: draw, aim and fire anywhere, also in the house area and inside buildings, and you can shoot any NPC. In the payload: `Weapons anywhere=1` in vipatch.txt (default 0). Also in the XML.
+
+- **Mandy replaces Lucia**: Lucia becomes Mandy, with her own face, body and outfits. Works in a new game and on loaded saves: on a save, Lucia's saved look turns into Mandy a few seconds after loading. Changing clothes keeps her head, hair, hair colour and body skin, and her clothes stay when you switch to Jason (fixes by TheOneAndOnlySycorax). Not recommended for missions. Switches off No clothing and Vicky replaces Lucia, because they use the same game code. In the payload: `Mandy replaces Lucia=1`. Also in the XML.
+
+- **Mandy outfits & hair (payload only)**: adds a Mandy section to the VI-PATCH menu with a Mandy Outfit row (her 9 ready outfits) and a Mandy Hair Style row (her 3 hair styles; a style shows up after you have picked an outfit that wears it). Picking an outfit changes only the clothes, not your hair. For Mandy only. In the payload: `Mandy outfits & hair=1`. Needs `Unlock hidden settings=1`.
+
+- **Breast settings (payload only)**: adds 5 sliders to the Body section of the VI-PATCH menu: Breast Cosmetic Volume, Spacing, Height, Volume and Lift. 0 = game default. Works with any female character, not just Mandy. In the payload: `Breast settings=1`. Needs `Unlock hidden settings=1`. Example settings:
 ---
 
 ## XML or Payload?
@@ -131,7 +160,6 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > ```ini
 > 60 FPS=1
 > 40 FPS=0
-> 120 Hz=1
 > 1080p=0
 > 720p=0
 > First person=0
@@ -141,11 +169,9 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > No Motion Blur=0
 > No Bloom=0
 > No Camera Shake=0
-> Gore dead bodies=0
-> No criminal profile=0
-> Explosion dismemberment=0
 > Freecam=0
 > Gyro aim=0
+> 120 Hz=1
 > Custom radio=0
 > Skip intro logos=0
 > Weather fix=1
@@ -158,7 +184,13 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > PS5 preset on PS5 Pro with PSSR=0
 > PS5 preset on PS5 Pro with TAA=0
 > No Dark Edges=0
+> Gore dead bodies=0
+> No criminal profile=0
+> Weapons anywhere=0
+> Explosion dismemberment=0
 > Unlock hidden settings=1
+> Breast settings=0
+> Mandy outfits & hair=0
 > Ultrawide 21:9=0
 > Ultrawide 32:9=0
 > FOV=1
