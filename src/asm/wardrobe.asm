@@ -19,6 +19,10 @@
 ; player is the replacement, each type-4 live record is copied into the table slot in bits 24..31 of
 ; its first dword (console, 2026-12-09: Mandy's heads record 04 00 04 00 / da41b1ae is table slot 0).
 ; Those copies run only while the window is closed and Mandy is the player.
+;
+; 1.4: only the descriptor (record+8 -> piece id) is written, not the entry copy at entry+0x50. Writing
+; the entry as well made temporary pieces permanent: the rifle sling stayed on her chest after the rifle
+; was put away (console, 2026-12-10: descriptor only keeps the outfit across a switch and the sling goes).
 
 bits 64
 %ifndef CAVE
@@ -183,13 +187,7 @@ sync:
         jz      .next
         imul    eax, eax, 0x28
         mov     esi, eax
-        mov     rax, [rcx+rsi]                  ; entry
         mov     rdi, [rcx+rsi+8]                ; descriptor
-        test    rax, rax
-        jz      .desc
-        cmp     dword [rax+0x50], r11d
-        je      .desc
-        mov     dword [rax+0x50], r11d
 .desc:  test    rdi, rdi
         jz      .next
         cmp     dword [rdi], r11d
