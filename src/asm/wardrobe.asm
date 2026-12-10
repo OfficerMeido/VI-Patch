@@ -1,4 +1,4 @@
-; GTA VI (PPSA38500 v01.002.001) Mandy: a wardrobe change survives the switch to Jason.
+; GTA VI (PPSA38500 v01.002.001) Mandy replaces Lucia: a wardrobe change survives the switch to Jason.
 ; Build: nasm -f bin -o wardrobe_mandy.bin wardrobe.asm
 ;        (bytes go to RVA CAVE; XML address = RVA + 0x400000)
 ;
@@ -20,9 +20,14 @@
 ; its first dword (console, 2026-12-09: Mandy's heads record 04 00 04 00 / da41b1ae is table slot 0).
 ; Those copies run only while the window is closed and Mandy is the player.
 ;
-; 1.4: only the descriptor (record+8 -> piece id) is written, not the entry copy at entry+0x50. Writing
-; the entry as well made temporary pieces permanent: the rifle sling stayed on her chest after the rifle
-; was put away (console, 2026-12-10: descriptor only keeps the outfit across a switch and the sling goes).
+; 1.6: only the descriptor (record+8 -> piece id) is written, not the entry copy at entry+0x50. Writing
+; the entry as well fought the game over temporary pieces: the rifle sling was taken off and put back on
+; again and again, like a strobe light (console, 2026-12-10: descriptor only keeps the outfit across a
+; switch and the sling no longer flickers).
+;
+; The tail jumps to asm/companion.asm. When the player is Jason that cave points r12 at Mandy
+; for this pass, so cave 2 streams her outfit and dresses the companion instead of returning
+; on Jason's model. r12 is otherwise still the player.
 
 bits 64
 %ifndef CAVE
@@ -65,7 +70,7 @@ enter:
 .dosync:
         call    sync
 .leave: add     rsp, 8
-        jmp     RVA(0x8F69BB0)
+        jmp     RVA(0x8F6A940)                  ; asm/companion.asm, then cave 2 at 0x8F69BB0
 
 ; al = 1 when r11 and r12 are the two protagonists and both peds are still the ones they were.
 ; A freed or reused ped fails the pool / entity check and the caller opens the window. Preserves r11, r12.
