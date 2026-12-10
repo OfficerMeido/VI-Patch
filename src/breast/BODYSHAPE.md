@@ -10,7 +10,7 @@ They drive the four LeonidaMenu body-shape wardrobe categories `0x1f4b44fb`, `0x
 |---|---|---|
 | rows | `patches.h` (group gBR "Breast settings") | 5 rowrecs (RVA 0xE7C5A00.., bss tail: the data-segment gap at 0x9EC9BD0 is used by the game and blackened the world), 5 state records (0xE7C56D0..), values 0xE7C7D5C..0xE7C7D68, section hash `joaat("vip_section_body")` index 11 |
 | row list | 0xE7C5900 (ROWTAB v2 at 0xE7C5900, 28 rows) | the loader at 0x8F6B954 now reads it (the old 0xE7C72C0 table had one free slot) |
-| text | table 2 at 0xE7C5B90 | the lookup cave 0x8F6B880 jumps (not-found path, 0x8F6B8B1) to the chain code at 0x8F6B500 (`chain.asm`), which searches table 2 and then does the original prologue |
+| text | table 2 at 0xE7C5B90 | the lookup cave 0x8F6B880 jumps (not-found path, 0x8F6B8B1) to the chain code at 0x8F6B660 (`chain.asm`), which searches table 2 and then does the original prologue |
 | engine | own block 0xE804000 (`breast.c`, 3261 B), state 0xE806000 | hook: `call 0x401050` (script lock) in the GET_ENTITY_COORDS handler, RVA 0x6B5D311 -> entry |
 | payload | `vipatch.c` `bs_tick()` | restores the saved values at first sight (`breastrow.txt`), saves changes, writes the engine lines (code first, hook last) when a row is not 0, sets the row maximum from the engine's item counts |
 

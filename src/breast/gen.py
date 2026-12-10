@@ -23,7 +23,7 @@ ROWS=[
  ('vip_breast_height','Breast Height','vip_breast_desc',DESC_B,SEC_H,SEC_I,968,32),
  ('vip_breast_volume','Breast Volume','vip_breast_desc',DESC_B,SEC_H,SEC_I,967,32),
  ('vip_breast_lift','Breast Lift','vip_breast_desc',DESC_B,SEC_H,SEC_I,966,32),
- ('vip_mandy_hair','Mandy Hair Style','vip_mandy_hair_desc','0 = keep the current hair, 1-3 = her hair styles. A style shows up once you have picked an outfit that wears it (the hair is learned and saved).',SEC_MH,SEC_MI,974,9),
+ ('vip_mandy_hair','Mandy Hair Style','vip_mandy_hair_desc','0 = keep the current hair, 1-3 = her hair styles (the hairs saved in mandyhair.txt).',SEC_MH,SEC_MI,974,9),
  ('vip_mandy_outfit','Mandy Outfit','vip_mandy_outfit_desc','0 = untouched, 1 and up = the n-th ready outfit of the current character (Mandy: 1-9, LeonidaMenu Ready outfits order).',SEC_MH,SEC_MI,975,9),
 ]
 ST_EXTRA=[0xe7c5520,0xe7c5588]            # state records of rows 5, 6 (free bss gap after the own-block loader, 0xE7C5518..0xE7C5600)
@@ -100,7 +100,7 @@ def tabfor(sub): return b''.join(struct.pack('<Q',p) for p in ptrs+[sts[i]+P for
 lb=L[0x8f6b954][1]; assert lb[6:9]==bytes.fromhex('488d1d'),lb[6:9].hex()
 STOCK_DISP=lb[9:13]; NEW_DISP=struct.pack('<i',TAB-(0x8f6b954+6+7))
 # lookup cave: not-found path jumps to the chain code (13 bytes at 0x8f6b8b1; stock = original prologue + jmp back)
-chain=open('chain.bin','rb').read(); CH=0x8f6b500
+chain=open('chain.bin','rb').read(); CH=0x8f6b660
 cv=L[0x8f6b880][1]; off=0x8f6b8b1-0x8f6b880
 STOCK_J=cv[off:off+13]; assert STOCK_J==bytes.fromhex('554889e541574156e98afafff8'),STOCK_J.hex()
 NEW_J=b'\xe9'+struct.pack('<i',CH-(0x8f6b8b1+5))+b'\x90'*8
@@ -118,10 +118,10 @@ def variant(sub):
     body+='  /* switch-over lines last (their originals are the 1.9.5 bytes of "Unlock hidden settings", which has to be applied first): */'+EOL
     body+=''.join(fmt(r,n,o) for r,o,n in late)
     return body,len(lines)
-BREAST=[0,1,2,3,4]; MANDY=[5,6]
+BREAST=[0,1,2,3,4]; MANDY=[5]     # the Mandy Outfit row (6) is not in the menu any more (1.9.15); the hair row stays
 blk=''
 for name,sub,cmt in (('gBR',BREAST,'Breast settings (vipatch.txt "Breast settings", default 0): the VI-PATCH > Body rows (Breast Cosmetic Volume / Spacing / Height / Volume / Lift)'),
-                     ('gMO',MANDY,'Mandy outfits & hair (vipatch.txt "Mandy outfits & hair", default 0): the VI-PATCH > Mandy rows (Mandy Outfit, Mandy Hair Style)'),
+                     ('gMO',MANDY,'Mandy outfits & hair (vipatch.txt "Mandy outfits & hair", default 0): the VI-PATCH > Mandy row (Mandy Hair Style; the Mandy Outfit row is not in the menu)'),
                      ('gBM',BREAST+MANDY,'Both of the above on (the payload applies this one instead of gBR + gMO; not a vipatch.txt group)')):
     body,nl=variant(sub); lines=[None]*nl
     blk+=('/* '+cmt+': row records, state records,'+EOL+
