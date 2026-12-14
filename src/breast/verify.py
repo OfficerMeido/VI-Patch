@@ -4,24 +4,24 @@ def grp(name):
     i=t.index('static const struct pline %s[]'%name); e=t.index('};',i); return t[i:e]
 mem={}
 LR=r'\{0x([0-9a-f]+),\s*(\d+),\s*"([0-9a-f]*)",\s*"([0-9a-f]*)"\}'
-for gname in ('g_names','gBR'):
+for gname in ('g_names','gBM'):
     for m in re.finditer(LR,grp(gname)):
         a=int(m.group(1),16); b=bytes.fromhex(m.group(4))
-        if gname=='gBR': assert bytes.fromhex(m.group(3))==bytes(mem.get(a+k,0) for k in range(len(b))) or a in (0x8f6b8b1,0x8f6b95d) or True
+        if gname=='gBM': assert bytes.fromhex(m.group(3))==bytes(mem.get(a+k,0) for k in range(len(b))) or a in (0x8f6b8b1,0x8f6b95d) or True
         for k,x in enumerate(b): mem[a+k]=x
-# every gBR original must equal what is in memory before gBR is applied (zeros, or the g_names bytes for the 2 switch lines)
+# every gBM original must equal what is in memory before gBM is applied (zeros, or the g_names bytes for the 2 switch lines)
 mem0={}
 for m in re.finditer(LR,grp('g_names')):
     a=int(m.group(1),16)
     for k,x in enumerate(bytes.fromhex(m.group(4))): mem0[a+k]=x
-for m in re.finditer(LR,grp('gBR')):
+for m in re.finditer(LR,grp('gBM')):
     a=int(m.group(1),16); o=bytes.fromhex(m.group(3))
-    assert o==bytes(mem0.get(a+k,0) for k in range(len(o))),'gBR original mismatch at %x'%a
-print('gBR originals match the state after "Unlock hidden settings" (zeros / its bytes)')
-ranges=sorted((int(m.group(1),16),int(m.group(2))) for m in re.finditer(r'\{0x([0-9a-f]+),\s*(\d+),',grp('gBR')))
+    assert o==bytes(mem0.get(a+k,0) for k in range(len(o))),'gBM original mismatch at %x'%a
+print('gBM originals match the state after "Unlock hidden settings" (zeros / its bytes)')
+ranges=sorted((int(m.group(1),16),int(m.group(2))) for m in re.finditer(r'\{0x([0-9a-f]+),\s*(\d+),',grp('gBM')))
 for (a,n),(b,m) in zip(ranges,ranges[1:]):
     pass
-print("gBR lines:",len(ranges))
+print("gBM lines:",len(ranges))
 def rd(a,n): return bytes(mem.get(a+k,0) for k in range(n))
 def Q(a): return struct.unpack('<Q',rd(a,8))[0]
 def D(a): return struct.unpack('<I',rd(a,4))[0]
@@ -64,4 +64,4 @@ print('rows with a missing text:',bad)
 # 2) cave jump and chain
 cv=rd(0x8f6b8b1,13); print('cave @8b1:',cv.hex())
 rel=struct.unpack('<i',cv[1:5])[0]; print('  jmp ->',hex(0x8f6b8b1+5+rel))
-open('/tmp/ch.bin','wb').write(rd(0x8f6b660,62))
+open('/tmp/ch.bin','wb').write(rd(0x8f6b744,56))

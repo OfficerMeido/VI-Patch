@@ -24,10 +24,14 @@ ROWS=[
  ('vip_breast_volume','Breast Volume','vip_breast_desc',DESC_B,SEC_H,SEC_I,967,32),
  ('vip_breast_lift','Breast Lift','vip_breast_desc',DESC_B,SEC_H,SEC_I,966,32),
  ('vip_mandy_hair','Mandy Hair Style','vip_mandy_hair_desc','0 = keep the current hair, 1-3 = her hair styles (the hairs saved in mandyhair.txt).',SEC_MH,SEC_MI,974,9),
- ('vip_mandy_outfit','Mandy Outfit','vip_mandy_outfit_desc','0 = untouched, 1 and up = the n-th ready outfit of the current character (Mandy: 1-9, LeonidaMenu Ready outfits order).',SEC_MH,SEC_MI,975,9),
+ ('vip_body_preset','Save Body Preset','vip_body_preset_desc','Set to 1: saves the body sliders of the current character to /data/vi-patch/Body. Goes back to 0.',SEC_H,SEC_I,965,1),
+ ('vip_body_preset_pick','Body Preset','vip_body_preset_pick_desc','0 = none, 1 and up = the n-th file in /data/vi-patch/Body. Breast rows are left alone.',SEC_H,SEC_I,964,1),
 ]
 ST_EXTRA=[0xe7c5520,0xe7c5588]            # state records of rows 5, 6 (free bss gap after the own-block loader, 0xE7C5518..0xE7C5600)
-def STADDR(i): return ST0+0x68*i if i<5 else ST_EXTRA[i-5]
+RR_EXTRA=0xe7c6c10                         # row record of row 7 (1.9.19; bss slack between the Gyro XML state and the radio state)
+ST_ROW7=0xe7c70f0                          # state record of row 7 (slack between 'row blocks 17-18' and 0xE7C7180)
+def STADDR(i): return ST0+0x68*i if i<5 else (ST_EXTRA[i-5] if i<7 else ST_ROW7)
+def RRADDR(i): return RR0+0x50*i if i<7 else RR_EXTRA
 def rowrec(sec_h,sec_i,title,desc,ordn,maxv):
     b=bytearray(80)
     b[0:8]=bytes.fromhex('feedc8f2feedc8f2')
@@ -63,9 +67,11 @@ print('row/state formats reproduce the shipped Dismemberment + Gore Dead Bodies 
 # ---- text strings
 texts=[('sec',SEC_H,'Body'),('sec',SEC_MH,'Mandy')]
 seen_d=set()
+TXIDX={}                                  # row key -> (index of its title entry, index of its description entry) in the text table
+DIDX={}
 for key,title,dk,dt,_,_,_,_ in ROWS:
-    texts.append(('t',j(key),title))
-    if dk not in seen_d: seen_d.add(dk); texts.append(('d',j(dk),dt))
+    TXIDX[key]=len(texts); texts.append(('t',j(key),title))
+    if dk not in seen_d: seen_d.add(dk); DIDX[dk]=len(texts); texts.append(('d',j(dk),dt))
 # stock text hashes must not collide
 stock=set()
 blob=bytearray(0x9ecbae2-0x9eca400)
@@ -74,6 +80,7 @@ for a,(n,b,_) in L.items():
 cnt=struct.unpack('<I',blob[:4])[0]
 for i in range(cnt): stock.add(struct.unpack('<I',blob[8+16*i:12+16*i])[0])
 for _,h,_ in texts: assert h not in stock,'hash collision %08x'%h
+DIDX['vip_body_preset_pick_desc2']=len(texts); texts.append(('d',j('vip_body_preset_pick_desc2'),'.'))    # 1.9.25: second description key; the payload flips the row's description hash between the two so the game looks the text up again
 nt=len(texts)
 tab=bytearray(8+16*nt); struct.pack_into('<I',tab,0,nt)
 desc=bytearray(16*nt)
@@ -88,19 +95,19 @@ assert T2+len(T2BLOB)<=0xe7c6000, 'text blob too big'
 # ---- records
 rrs=[];sts=[];rowlines=[]
 for i,(key,title,dk,dt,sh,si,od,mx) in enumerate(ROWS):
-    rr=RR0+0x50*i; B=STADDR(i)
+    rr=RRADDR(i); B=STADDR(i)
     rrs.append(rr); sts.append(B)
     rowlines.append([(rr,rowrec(sh,si,j(key),j(dk),od,mx)),(B,state(B,VAL0+4*i,rr,j(key+'_id'),6))])
 # ROWTAB: all 23 shipped state records + ours + 0
 old=L[0xe7c72c0][1]; ptrs=[struct.unpack('<Q',old[k:k+8])[0] for k in range(0,192,8)]
 ptrs=[p for p in ptrs if p]; assert len(ptrs)==23
-assert TAB+256<=RR0 and ST0+0x68*5<=TAB and RR0+0x50*len(ROWS)<=T2 and len(ptrs)+len(ROWS)<=31
+assert TAB+256<=RR0 and ST0+0x68*5<=TAB and RR0+0x50*7<=T2 and len(ptrs)+len(ROWS)<=31
 def tabfor(sub): return b''.join(struct.pack('<Q',p) for p in ptrs+[sts[i]+P for i in sub]).ljust(256,b'\0')
 # list loader: lea rbx,[rip+disp] -> new table (the 4 disp bytes; stock g_names line 0x8f6b954 keeps the old table)
 lb=L[0x8f6b954][1]; assert lb[6:9]==bytes.fromhex('488d1d'),lb[6:9].hex()
 STOCK_DISP=lb[9:13]; NEW_DISP=struct.pack('<i',TAB-(0x8f6b954+6+7))
 # lookup cave: not-found path jumps to the chain code (13 bytes at 0x8f6b8b1; stock = original prologue + jmp back)
-chain=open('chain.bin','rb').read(); CH=0x8f6b660
+chain=open('chain.bin','rb').read(); CH=0x8f6b744
 cv=L[0x8f6b880][1]; off=0x8f6b8b1-0x8f6b880
 STOCK_J=cv[off:off+13]; assert STOCK_J==bytes.fromhex('554889e541574156e98afafff8'),STOCK_J.hex()
 NEW_J=b'\xe9'+struct.pack('<i',CH-(0x8f6b8b1+5))+b'\x90'*8
@@ -118,11 +125,17 @@ def variant(sub):
     body+='  /* switch-over lines last (their originals are the 1.9.5 bytes of "Unlock hidden settings", which has to be applied first): */'+EOL
     body+=''.join(fmt(r,n,o) for r,o,n in late)
     return body,len(lines)
-BREAST=[0,1,2,3,4]; MANDY=[5]     # the Mandy Outfit row (6) is not in the menu any more (1.9.15); the hair row stays
+BREAST=[0,1,2,3,4]; MANDY=[5]; PRESET=[6,7]   # row 6 = Save Body Preset button, row 7 = Body Preset slider (1.9.31: its own group "Body presets"); the hair row stays in "Mandy outfits & hair"
 blk=''
-for name,sub,cmt in (('gBR',BREAST,'Breast settings (vipatch.txt "Breast settings", default 0): the VI-PATCH > Body rows (Breast Cosmetic Volume / Spacing / Height / Volume / Lift)'),
-                     ('gMO',MANDY,'Mandy outfits & hair (vipatch.txt "Mandy outfits & hair", default 0): the VI-PATCH > Mandy row (Mandy Hair Style; the Mandy Outfit row is not in the menu)'),
-                     ('gBM',BREAST+MANDY,'Both of the above on (the payload applies this one instead of gBR + gMO; not a vipatch.txt group)')):
+# one array per combination of the three groups (bit 1 = Breast settings, 2 = Mandy outfits & hair, 4 = Body presets); the payload applies the one that fits the groups that are on
+VAR=((1,'gBR',BREAST,'Breast settings (vipatch.txt "Breast settings", default 0): the VI-PATCH > Body rows Breast Cosmetic Volume / Spacing / Height / Volume / Lift'),
+     (2,'gMO',MANDY,'Mandy outfits & hair (vipatch.txt "Mandy outfits & hair", default 0): the VI-PATCH > Mandy row (Mandy Hair Style)'),
+     (4,'gBP',PRESET,'Body presets (vipatch.txt "Body presets", default 0): the VI-PATCH > Body rows Save Body Preset and Body Preset'),
+     (3,'gX3',BREAST+MANDY,'Breast settings + Mandy outfits & hair on (not a vipatch.txt group)'),
+     (5,'gX5',BREAST+PRESET,'Breast settings + Body presets on (not a vipatch.txt group)'),
+     (6,'gX6',MANDY+PRESET,'Mandy outfits & hair + Body presets on (not a vipatch.txt group)'),
+     (7,'gBM',BREAST+MANDY+PRESET,'all three on (not a vipatch.txt group)'))
+for mask,name,sub,cmt in VAR:
     body,nl=variant(sub); lines=[None]*nl
     blk+=('/* '+cmt+': row records, state records,'+EOL+
           '   the text table 2 + its lookup chain, the new row list. Needs "Unlock hidden settings". Caves and data first, the two jumps last. */'+EOL+
@@ -140,10 +153,14 @@ t2=t
 i=t2.index('static const struct pline gNB[]'); t2=t2[:i]+blk+t2[i:]
 # group entry right after "Unlock hidden settings"
 m=re.search(r'  \{"Unlock hidden settings", 1, [^\r\n]*\},\r?\n',t2); assert m
-t2=t2[:m.end()]+'  {"Breast settings", 0, sizeof gBR / sizeof gBR[0], gBR},'+EOL+'  {"Mandy outfits & hair", 0, sizeof gMO / sizeof gMO[0], gMO},'+EOL+t2[m.end():]
+t2=t2[:m.end()]+'  {"Breast settings", 0, sizeof gBR / sizeof gBR[0], gBR},'+EOL+'  {"Mandy outfits & hair", 0, sizeof gMO / sizeof gMO[0], gMO},'+EOL+'  {"Body presets", 0, sizeof gBP / sizeof gBP[0], gBP},'+EOL+t2[m.end():]
 # defines
 d=''
 for k,(key,title,*_) in enumerate(ROWS):
     d+='#define OWNTOG_TITLE_%d 0x%XU   /* rowrec title word of row %d (%s) */'%(23+k,rrs[k]+0x10,23+k,title)+EOL+'#define OWNTOG_VAL_%d 0x%XU'%(23+k,VAL0+4*k)+EOL
+_tl=8+16*nt                               # size of the table part; the string-pointer slot of entry i is at T2+_tl+16*i+8
+d+='#define PKTXT_TITLE_SLOT 0x%XU   /* char* slot of the Body Preset row title text (1.9.20: the payload points it at a buffer with the file name) */'%(T2+_tl+16*TXIDX['vip_body_preset_pick']+8)+EOL
+d+='#define PKTXT_DESC2_SLOT 0x%XU   /* char* slot of the second description key */'%(T2+_tl+16*DIDX['vip_body_preset_pick_desc2']+8)+EOL
+d+='#define PKTXT_DESC_SLOT 0x%XU   /* same for its description */'%(T2+_tl+16*DIDX['vip_body_preset_pick_desc']+8)+EOL
 m=re.search(r'#define OWNTOG_VAL_22 0xE7C7D58u\r?\n',t2); t2=t2[:m.end()]+d+t2[m.end():]
 open(DST,'w',newline='').write(t2); print('patches.h written; rowrecs',[hex(x) for x in rrs],'states',[hex(x) for x in sts],'engine %d B'%len(eng))
