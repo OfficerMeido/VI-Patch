@@ -48,7 +48,7 @@
 #include "patches.h"
 #endif
 
-#define VERSION   "1.9.17"
+#define VERSION   "1.9.30"
 #define DIR_      "/data/vi-patch"
 #define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
@@ -172,8 +172,8 @@ static void load_config(int n) {
                        "# No criminal profile: crimes no longer lower your criminal profile; it always shows Professional.\n"
                        "# Weapons anywhere: draw, aim and fire anywhere, also in the house area and inside buildings; you can shoot any NPC.\n"
                        "# Explosion dismemberment: every explosion near a person blows arms, legs and heads off (also dead bodies).\n"
-                       "# Breast settings: the five Breast rows (Cosmetic Volume, Spacing, Height, Volume, Lift) in the VI-PATCH tab > Body. Needs Unlock hidden settings.\n"
-                       "# Mandy outfits & hair: the Mandy Outfit and Mandy Hair Style rows in the VI-PATCH tab > Mandy (the ready outfits of the Leonida loader). Needs Unlock hidden settings.\n\n");
+                       "# Breast settings: the five Breast rows (Cosmetic Volume, Spacing, Height, Volume, Lift) and the Save Body Preset button (writes bodypreset.txt) in the VI-PATCH tab > Body. Needs Unlock hidden settings.\n"
+                       "# Mandy outfits & hair: the Mandy Hair Style row in the VI-PATCH tab > Mandy. Needs Unlock hidden settings.\n\n");
             for (int i = 0; i < n; i++) fprintf(f, "%s=%d\n", GROUPS[i].name, GROUPS[i].def);
             fclose(f);
         }
@@ -792,7 +792,7 @@ static void dm_tick(void) {
     lg("Dismemberment row: %u%%%s", v, r ? " (FAILED: bytes not as expected)" : "");
     if (!r) { if (v) notify("Dismemberment %u%%", v); else notify("Dismemberment off (game default)"); }
 }
-/* ---- VI-PATCH > Body > "Breast Cosmetic Volume / Spacing / Height / Volume / Lift" and VI-PATCH > Mandy > "Mandy Hair Style" (0..96, female hair list) / "Mandy Outfit" (0..9, ready outfits of the current ped) (own uint rows 0..32; vipatch.txt "Breast settings"
+/* ---- VI-PATCH > Body > "Breast Cosmetic Volume / Spacing / Height / Volume / Lift" and VI-PATCH > Mandy > "Mandy Hair Style" (0..96, female hair list) (own uint rows 0..32; vipatch.txt "Breast settings"
    = 1, breast/breast.c). The body shape of LeonidaMenu (wardrobe categories 0x1f4b44fb, 0xe6ddd8d7, 0xe740422f, 0xe52a2d00, 0x7bea1930).
    Row 0 = not touched (game default); n = the n-th item of that category (sorted like LeonidaMenu). The change itself is made INSIDE
    the game by the engine in the own block (RVA 0xE804000, hooked into the GET_ENTITY_COORDS handler lock call: script thread, once
@@ -800,7 +800,7 @@ static void dm_tick(void) {
    saved values back at first sight and puts the engine in. The engine reports how many items each category has (BS_N); the row
    maximum follows. With "Breast settings=0" the rows are not there at all and this does nothing. */
 #define BR_FILE  DIR_ "/bodyrows.txt"
-#define BR_N     7                           /* 0-4 breast, 5 Mandy Hair Style, 6 Mandy Outfit */
+#define BR_N     8                           /* 0-4 breast, 5 Mandy Hair Style, 6 Save Body Preset (button: 1 = save, goes back to 0; it was the Mandy Outfit row until 1.9.14) */
 #define BS_ST    0xE806000u                  /* engine state block (breast.c BS_t) */
 #define BS_MAGIC 0x42535631u
 #define BS_N     (BS_ST + 0x24)              /* u32 n[6] (items per category; hair = n[5]), then nout (ready outfits of the ped) at +0x18 */
@@ -813,14 +813,15 @@ static const struct { uint32_t title, val; const char *key, *name; } BR[BR_N] = 
     { OWNTOG_TITLE_26, OWNTOG_VAL_26, "vip_breast_volume",   "Breast Volume" },
     { OWNTOG_TITLE_27, OWNTOG_VAL_27, "vip_breast_lift",     "Breast Lift" },
     { OWNTOG_TITLE_28, OWNTOG_VAL_28, "vip_mandy_hair",      "Mandy Hair Style" },
-    { OWNTOG_TITLE_29, OWNTOG_VAL_29, "vip_mandy_outfit",    "Mandy Outfit" },
+    { OWNTOG_TITLE_29, OWNTOG_VAL_29, "vip_body_preset",     "Save Body Preset" },
+    { OWNTOG_TITLE_30, OWNTOG_VAL_30, "vip_body_preset_pick", "Body Preset" },
 };
-static const uint32_t BR_MAX[BR_N] = { 32, 32, 32, 32, 32, 9, 9 };   /* row range until the engine has counted */
-static int g_br_last[BR_N] = { -1, -1, -1, -1, -1, -1, -1 };
+static const uint32_t BR_MAX[BR_N] = { 32, 32, 32, 32, 32, 9, 1, 64 };   /* row range until the engine has counted */
+static int g_br_last[BR_N] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 static int g_br_eng;                         /* 1 = engine written / hooked this game launch */
 static int g_br_stat = -1;
 static void br_saved(uint32_t v[BR_N]) {
-    FILE *m = fopen(BR_FILE, "r"); int a[BR_N] = { 0, 0, 0, 0, 0, 0, 0 };
+    FILE *m = fopen(BR_FILE, "r"); int a[BR_N] = { 0, 0, 0, 0, 0, 0, 0, 0 };
     if (m) { if (fscanf(m, "%d %d %d %d %d %d %d", &a[0], &a[1], &a[2], &a[3], &a[4], &a[5], &a[6]) < 1) memset(a, 0, sizeof a); fclose(m); }   /* an older file has 5 numbers: the rest stays 0 */
     for (int i = 0; i < BR_N; i++) v[i] = a[i] < 0 || a[i] > (int)BR_MAX[i] ? 0u : (uint32_t)a[i];
 }
@@ -853,6 +854,203 @@ static void mh_poll(void) {
     memcpy(g_mh_saved, v, sizeof v);
     FILE *f = fopen(MH_FILE, "w"); if (f) { for (int k = 0; k < 9; k++) fprintf(f, "%08x %08x %08x %08x\n", v[k*4], v[k*4+1], v[k*4+2], v[k*4+3]); fclose(f); }
 }
+/* ---- VI-PATCH > Body > "Save Body Preset" (button) and "Body Preset" (file picker) (1.9.19; untested on hardware).
+   Save: setting the button row to 1 asks the engine (breast.c preset_read, script thread) to read the 39 LeonidaMenu body sliders of the player's
+   ped; this payload writes /data/vi-patch/Body/Muscle-<m>-Body-<b>-Fat-<f>.txt: one
+   "Name = step" line per slider (no header lines since 1.9.20) (the numbers of the Leonida menu; Build counts from 1). The three texts of the in-game stats page are not readable
+   by the payload (no memory source found): they come from /data/vi-patch/bodystats.txt (three lines "Body Shape = Heavy Strong", "Muscle = Max",
+   "Body Fat = High") when that file exists, else the file is named ...-Unknown... and the header says "?".
+   Pick: the Body Preset row lists the .txt files of that folder (sorted by name, 1 = first); picking one puts its sliders on the player (breast.c preset_apply).
+   The five Breast sliders (Cosmetic Volume, Spacing, Height, Volume, Lift) are never saved nor applied: the Breast rows own them. */
+#define BP_ST    0xE806C00u                  /* engine request block (breast.c BP_t): req 0, done 4, status 8, areq 16, adone 20, astatus 24, cat[39] 32, val[39] 188, n[39] 344, pm[39] 812, pv[39] 968 */
+#define BP_DIR   DIR_ "/Body"
+#define BP_STATS DIR_ "/bodystats.txt"
+static const uint32_t PC[39] = { 0x1e047664,0x17602c9c,0x06ace83b,0x0d1e1e17,0x0fb7213c,0x127bfc6a,0x19e080d1,0x1a1d2a69,0x1bf7abf8,0x1f4b44fb,0x209f6d73,0x2f4a4518,0x3cb669d0,0x3d021a99,0x4267dd15,0x455c2057,0x472d14af,0x5cd3731a,0x6a110f78,0x6dd0c267,0x767601ee,0x79e3b7fc,0x7adb761f,0x7bea1930,0x89082bae,0x8b6ed8a8,0x90dcc65a,0xa0247e2d,0xaf401fa6,0xb9cb66e9,0xbd8b3095,0xc3f0ff7d,0xe52a2d00,0xe6ddd8d7,0xe740422f,0xf40f8855,0xfabd7980,0xfc5db08d,0xfec9c3cd };
+static const char *const PN[39] = {
+    "Build",
+    "Full Body Muscle Look",
+    "Weight: Forearm",
+    "Muscle: Neck",
+    "Muscle",
+    "Muscle: Butt",
+    "Muscle: Hip Width",
+    "Muscle ? (1A1D2A69)",
+    "Upper Thigh Width",
+    "Breast Cosmetic Volume",
+    "Muscle: Forearm",
+    "Weight",
+    "Belly ? (3CB669D0)",
+    "Muscle: Calf",
+    "Muscle: Shoulder",
+    "Weight: Neck",
+    "Weight: Back",
+    "Weight: Thigh",
+    "Weight: Upper Arm",
+    "Weight: Hip Width",
+    "Weight: Butt",
+    "Weight: Belly",
+    "Belly Round Volume",
+    "Breast Lift",
+    "Muscle: Upper Arm",
+    "Muscle: Belly",
+    "Muscle: Thigh",
+    "Weight: Breast / Chest",
+    "Weight: Obliques",
+    "Weight: Calf",
+    "Weight: Shoulder",
+    "Butt Additive Volume",
+    "Breast / Chest Volume",
+    "Breast Spacing",
+    "Breast / Chest Height",
+    "Muscle: Breast / Chest",
+    "Muscle: Back",
+    "Hip Height",
+    "Muscle: Obliques"
+};
+static int bp_breast(int i) { return i == 9 || i == 23 || i == 32 || i == 33 || i == 34; }   /* Breast Cosmetic Volume, Lift, Volume, Spacing, Height */
+static void bp_norm(const char *in, char *out, size_t n) {          /* "Muscle: Neck" / "muscle neck" -> "muscleneck" */
+    size_t k = 0; for (; *in && k + 1 < n; in++) if ((*in >= 'A' && *in <= 'Z') || (*in >= 'a' && *in <= 'z') || (*in >= '0' && *in <= '9')) out[k++] = (char)((*in >= 'A' && *in <= 'Z') ? *in + 32 : *in);
+    out[k] = 0;
+}
+/* the three stats texts from bodystats.txt (if there); label[i] "" = unknown */
+static void bp_stats(char label[3][40]) {
+    static const char *const key[3] = { "bodyshape", "muscle", "bodyfat" };
+    for (int i = 0; i < 3; i++) label[i][0] = 0;
+    FILE *f = fopen(BP_STATS, "r"); if (!f) return;
+    char ln[160];
+    while (fgets(ln, sizeof ln, f)) {
+        char *e = strchr(ln, '='); if (!e || ln[0] == '#') continue;
+        *e = 0; char nk[40]; bp_norm(ln, nk, sizeof nk);
+        char *v = e + 1; while (*v == ' ' || *v == '\t') v++; size_t L = strlen(v); while (L && (v[L-1] == '\n' || v[L-1] == '\r' || v[L-1] == ' ')) v[--L] = 0;
+        for (int i = 0; i < 3; i++) if (!strcmp(nk, key[i])) snprintf(label[i], 40, "%s", v);
+    }
+    fclose(f);
+}
+static void bp_fn(const char *in, char *out, size_t n) {            /* a label as a file name part: letters / digits, the rest -> '-' */
+    size_t k = 0; int dash = 0;
+    for (; *in && k + 1 < n; in++) {
+        if ((*in >= 'A' && *in <= 'Z') || (*in >= 'a' && *in <= 'z') || (*in >= '0' && *in <= '9')) { out[k++] = *in; dash = 0; }
+        else if (k && !dash) { out[k++] = '-'; dash = 1; }
+    }
+    while (k && out[k-1] == '-') k--;
+    out[k] = 0; if (!k) snprintf(out, n, "Unknown");
+}
+#define PK_MAX 64
+static char g_pk[PK_MAX][64]; static int g_pk_n, g_pk_last, g_pk_pend; static uint32_t g_pk_done0; static int64_t g_pk_t0; static char g_pk_name[64]; static int64_t g_pk_scan;
+static int pk_cmp(const void *a, const void *b) { return strcmp((const char *)a, (const char *)b); }
+static void pk_scan(void) {
+    char t[PK_MAX][64]; int n = 0;
+    mkdir(DIR_, 0777); mkdir(BP_DIR, 0777);                          /* the folder is made here if it is not there (a no-op when it is) */
+    DIR *d = opendir(BP_DIR);
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) && n < PK_MAX) { size_t L = strlen(e->d_name); if (L > 4 && L < 63 && !strcasecmp(e->d_name + L - 4, ".txt")) { memcpy(t[n], e->d_name, L + 1); n++; } }
+        closedir(d);
+    }
+    qsort(t, (size_t)n, 64, pk_cmp);
+    g_pk_n = n; memcpy(g_pk, t, sizeof g_pk);
+}
+/* The Body Preset row shows the file name (1.9.20): its title and description text are char* slots in the text table (gen.py PKTXT_*_SLOT); the
+   payload points them at two buffers in the own block and rewrites the buffers when the row value changes. Whether the menu shows a changed text
+   at once or only when it is opened again depends on how the game caches row texts (untested). */
+#define PKBUF_TITLE 0xE80B000u               /* 96 B, row title (1.9.20 way: the game shows a changed title after the page is built again, e.g. leaving the menu and coming back) */
+#define PKBUF_DESC  0xE80B080u               /* 192 B, description A */
+#define PKBUF_DESC2 0xE80B140u               /* 192 B, description B */
+static char g_pk_td[192], g_pk_tt[96]; static int g_pk_txt_on, g_pk_ab;
+static void pk_text(int v) {
+    char d[192], t[96];
+    if (v >= 1 && v <= g_pk_n) {
+        char nm[64]; snprintf(nm, sizeof nm, "%s", g_pk[v - 1]); size_t L = strlen(nm); if (L > 4) nm[L - 4] = 0;
+        snprintf(d, sizeof d, "%d / %d: %.100s", v, g_pk_n, nm); snprintf(t, sizeof t, "Body Preset: %.60s", nm);
+    } else { snprintf(t, sizeof t, "Body Preset"); snprintf(d, sizeof d, "None. Move the row to pick one of the %d files in /data/vi-patch/Body.", g_pk_n); }
+    if (!g_pk_txt_on) {                                           /* both buffers, then both pointers (the title stays "Body Preset") */
+        phys_rw(g_base + PKBUF_DESC, d, strlen(d) + 1, 1); phys_rw(g_base + PKBUF_DESC2, d, strlen(d) + 1, 1); phys_rw(g_base + PKBUF_TITLE, t, strlen(t) + 1, 1);
+        uint64_t pa = g_base + PKBUF_DESC, pb = g_base + PKBUF_DESC2, pt = g_base + PKBUF_TITLE;
+        if (!phys_rw(g_base + PKTXT_DESC_SLOT, &pa, 8, 1) && !phys_rw(g_base + PKTXT_DESC2_SLOT, &pb, 8, 1) && !phys_rw(g_base + PKTXT_TITLE_SLOT, &pt, 8, 1)) { snprintf(g_pk_tt, sizeof g_pk_tt, "%s", t); g_pk_txt_on = 1; g_pk_ab = 0; snprintf(g_pk_td, sizeof g_pk_td, "%s", d); lg("Body Preset row: file name text on"); }
+        return;
+    }
+    if (!strcmp(d, g_pk_td)) return;
+    phys_rw(g_base + PKBUF_TITLE, t, strlen(t) + 1, 1); snprintf(g_pk_tt, sizeof g_pk_tt, "%s", t);
+    g_pk_ab ^= 1;                                                 /* text into the buffer that is not shown, then the row's description key to it: the game looks the text up again */
+    phys_rw(g_base + (g_pk_ab ? PKBUF_DESC2 : PKBUF_DESC), d, strlen(d) + 1, 1);
+    uint32_t hk = joaat_l(g_pk_ab ? "vip_body_preset_pick_desc2" : "vip_body_preset_pick_desc");
+    phys_rw(g_base + OWNTOG_TITLE_30 + 4, &hk, 4, 1);              /* row record: description hash (title word + 4) */
+    snprintf(g_pk_td, sizeof g_pk_td, "%s", d);
+}
+static int g_pk_sync;
+static int g_bp_pend; static uint32_t g_bp_done0; static int64_t g_bp_t0;
+static void bp_request(void) {
+    if (g_bp_pend) return;
+    uint32_t d = 0, one = 1;
+    if (phys_rw(g_base + BP_ST + 4, &d, 4, 0)) { notify("Body preset: engine not reachable"); return; }
+    phys_rw(g_base + BP_ST + 32, (void *)PC, sizeof PC, 1);          /* category hashes first, the request flag last */
+    g_bp_done0 = d;
+    if (phys_rw(g_base + BP_ST, &one, 4, 1)) { notify("Body preset: engine not reachable"); return; }
+    g_bp_pend = 1; g_bp_t0 = now_ms(); lg("Body preset: requested");
+}
+static void bp_poll(void) {
+    if (!g_bp_pend) return;
+    uint32_t b[170] = { 0 };                                           /* header 8, cat 32.., val 188.., n 344.., want 500.., hv 656.. (breast.c BP_t) */
+    if (phys_rw(g_base + BP_ST, b, sizeof b, 0)) return;
+    if (b[1] == g_bp_done0) { if (now_ms() - g_bp_t0 > 8000) { g_bp_pend = 0; lg("Body preset: the engine did not answer (no frame on the script thread?)"); notify("Body preset: no answer from the game"); } return; }
+    g_bp_pend = 0;
+    if (b[2] != 1) { lg("Body preset: engine status %u (2 wardrobe pool not ready, 3 no player ped, 4 no appearance handle, 5 look not readable)", b[2]); notify("Body preset: game not ready (%u)", b[2]); return; }
+    const uint32_t *val = &b[8 + 39], *hv = &b[164];
+    int found = 0; char miss[600] = ""; for (int i = 0; i < 39; i++) { if (bp_breast(i)) continue; if (hv[i]) found++; else { size_t L = strlen(miss); if (L < 540) snprintf(miss + L, sizeof miss - L, "%s%s", L ? ", " : "", PN[i]); } }
+    lg("Body preset: %d of 34 sliders were found on the character's look; the rest are the menu defaults (Build 1, Full Body Muscle Look 0, others half the steps): %s", found, miss[0] ? miss : "none");
+    if (!found) { notify("Body preset: no body slider found on the character, nothing saved"); return; }
+    char lab[3][40]; bp_stats(lab);
+    char a[40], m[40], f[40]; bp_fn(lab[1], m, sizeof m); bp_fn(lab[0], a, sizeof a); bp_fn(lab[2], f, sizeof f);
+    mkdir(BP_DIR, 0777);
+    char name[200], path[300]; snprintf(name, sizeof name, "Muscle-%s-Body-%s-Fat-%s", m, a, f);
+    snprintf(path, sizeof path, BP_DIR "/%s.txt", name);
+    for (int k = 2; file_exists(path) && k < 100; k++) snprintf(path, sizeof path, BP_DIR "/%s-%d.txt", name, k);   /* never overwrites an older preset */
+    FILE *fp = fopen(path, "w");
+    if (!fp) { lg("Body preset: cannot write %s", path); notify("Body preset: cannot write the file"); return; }
+    int wrote = 0; for (int i = 0; i < 39; i++) { if (bp_breast(i)) continue; fprintf(fp, "%s = %u\n", PN[i], hv[i] ? val[i] : 0u); wrote++; }   /* a slider not found on the character is written as 0 */
+    fclose(fp);
+    pk_scan(); const char *base = strrchr(path, '/') + 1;
+    for (int i = 0; i < g_pk_n; i++) if (!strcmp(g_pk[i], base)) { g_pk_last = i + 1; g_pk_sync = 1; }      /* the row shows the new file (not applied: it is the body the ped has) */
+    g_pk_scan = now_ms();
+    lg("Body preset: %d sliders written to %s (Build %u, Muscle %u, Weight %u)", wrote, path, val[0], val[4], val[11]);
+    notify("Body preset saved: %s (%d sliders)", base, wrote);
+}
+/* Body Preset row picked file k (1-based): parse it, send the sliders to the engine */
+static void pk_apply(int k) {
+    if (k < 1 || k > g_pk_n || g_pk_pend) return;
+    char path[200]; snprintf(path, sizeof path, BP_DIR "/%s", g_pk[k - 1]);
+    FILE *f = fopen(path, "r"); if (!f) { notify("Body preset: cannot read %s", g_pk[k - 1]); return; }
+    char nn[39][48]; for (int i = 0; i < 39; i++) bp_norm(PN[i], nn[i], sizeof nn[i]);
+    uint32_t pm[39] = { 0 }, pv[39] = { 0 }; int got = 0; char ln[160];
+    while (fgets(ln, sizeof ln, f)) {
+        char *e = strchr(ln, '='); if (!e || ln[0] == '#') continue;
+        *e = 0; char key[48]; bp_norm(ln, key, sizeof key);
+        int v = atoi(e + 1); if (v < 0) continue;
+        int hit = -1; for (int i = 0; i < 39; i++) if (!strcmp(nn[i], key)) { hit = i; break; }
+        if (hit < 0) { lg("Body preset: %s: unknown slider \"%s\" skipped", g_pk[k - 1], key); continue; }
+        if (bp_breast(hit)) continue;                                   /* the breast sliders stay as they are */
+        pm[hit] = 1; pv[hit] = (uint32_t)v; got++;
+    }
+    fclose(f);
+    if (!got) { notify("Body preset: no slider lines in %s", g_pk[k - 1]); return; }
+    if (!g_br_eng) { int er = br_engine(); g_br_eng = !er; }
+    uint32_t d = 0, one = 1;
+    if (!g_br_eng || phys_rw(g_base + BP_ST + 20, &d, 4, 0)) { notify("Body preset: engine not reachable"); return; }
+    phys_rw(g_base + BP_ST + 32, (void *)PC, sizeof PC, 1);
+    phys_rw(g_base + BP_ST + 812, pm, sizeof pm, 1); phys_rw(g_base + BP_ST + 968, pv, sizeof pv, 1);
+    g_pk_done0 = d; snprintf(g_pk_name, sizeof g_pk_name, "%s", g_pk[k - 1]);
+    if (phys_rw(g_base + BP_ST + 16, &one, 4, 1)) { notify("Body preset: engine not reachable"); return; }
+    g_pk_pend = 1; g_pk_t0 = now_ms(); lg("Body preset: %s requested (%d sliders)", g_pk_name, got);
+}
+static void pk_poll(void) {
+    if (!g_pk_pend) return;
+    uint32_t b[8] = { 0 };
+    if (phys_rw(g_base + BP_ST, b, sizeof b, 0)) return;
+    if (b[5] == g_pk_done0) { if (now_ms() - g_pk_t0 > 15000) { g_pk_pend = 0; lg("Body preset: the engine did not answer"); notify("Body preset: no answer from the game"); } return; }
+    g_pk_pend = 0;
+    if (b[6] == 1) notify("Body preset: %s", g_pk_name);
+    else { lg("Body preset: apply status %u (2 pool not ready, 3 no player ped, 4 no handle, 5 look not readable, 6 request failed)", b[6]); notify("Body preset: not applied (%u)", b[6]); }
+}
 static uint32_t g_br_sv[BR_N];                /* values of bodyrows.txt (rows of a group that is off keep theirs) */
 static void bs_tick(void) {
     int pr[BR_N], anyp = 0;                    /* which rows exist this launch (Breast settings / Mandy outfits & hair) */
@@ -866,17 +1064,32 @@ static void bs_tick(void) {
             if (pr[i] && phys_rw(g_base + BR[i].val, &v[i], 4, 1)) return;
             g_br_last[i] = (int)v[i]; any |= v[i] != 0;
         }
-        lg("Breast / Mandy rows: restored %u %u %u %u %u hair %u outfit %u (rows here: %d%d%d%d%d %d%d)", v[0], v[1], v[2], v[3], v[4], v[5], v[6], pr[0], pr[1], pr[2], pr[3], pr[4], pr[5], pr[6]);
-        mh_restore();
+        lg("Breast / Mandy rows: restored %u %u %u %u %u hair %u button %u (rows here: %d%d%d%d%d %d%d)", v[0], v[1], v[2], v[3], v[4], v[5], v[6], pr[0], pr[1], pr[2], pr[3], pr[4], pr[5], pr[6]);
+        mh_restore(); g_pk_last = 0; g_pk_pend = 0; g_pk_sync = 0; g_pk_txt_on = 0; pk_scan(); g_pk_scan = now_ms();
         if (any) { int r = br_engine(); g_br_eng = !r; lg("Breast engine: %s", r ? "FAILED (bytes not as expected / own block)" : "in place"); }
         return;
     }
-    mh_poll();
+    mh_poll(); bp_poll(); pk_poll();
     uint32_t n[BR_N] = { 0 }, magic = 0; int ch = -1, any = 0;
     for (int i = 0; i < BR_N; i++) if (pr[i] && phys_rw(g_base + BR[i].val, &v[i], 4, 0)) return;
     if (g_br_eng && !phys_rw(g_base + BS_ST, &magic, 4, 0) && magic == BS_MAGIC) { uint32_t e[7] = { 0 }; if (!phys_rw(g_base + BS_N, e, sizeof e, 0)) for (int i = 0; i < 7; i++) n[i] = e[i]; }   /* n[0..4] breast, n[5] hair, n[6] = ready outfits */
+    n[6] = 0;                                                  /* the engine's n[6] is its ready-outfit count; row 6 is the Save Body Preset button now */
+    if (pr[6] && v[6]) {                                       /* button pressed: ask for the preset, row back to 0 */
+        uint32_t z = 0; v[6] = 0; phys_rw(g_base + BR[6].val, &z, 4, 1); g_br_last[6] = 0;
+        if (!g_br_eng) { int er = br_engine(); g_br_eng = !er; }
+        if (g_br_eng) bp_request(); else notify("Body preset: engine could not be put in");
+    }
+    if (pr[7]) {                                               /* Body Preset row: 0 = none, n = n-th file of /data/vi-patch/Body */
+        if (now_ms() - g_pk_scan > 2500) { pk_scan(); g_pk_scan = now_ms(); }
+        uint32_t mx = g_pk_n ? (uint32_t)g_pk_n : 1, rm = 0;
+        if (!phys_rw(g_base + BR[7].title - 0x10 + 0x2c, &rm, 4, 0) && rm != mx) phys_rw(g_base + BR[7].title - 0x10 + 0x2c, &mx, 4, 1);
+        if (g_pk_sync) { g_pk_sync = 0; v[7] = (uint32_t)g_pk_last; phys_rw(g_base + BR[7].val, &v[7], 4, 1); }
+        if (v[7] > (uint32_t)g_pk_n) { v[7] = (uint32_t)g_pk_n; phys_rw(g_base + BR[7].val, &v[7], 4, 1); }
+        if ((int)v[7] != g_pk_last) { g_pk_last = (int)v[7]; if (v[7]) pk_apply((int)v[7]); }
+        pk_text((int)v[7]);
+    }
     for (int i = 0; i < BR_N; i++) {
-        if (!pr[i]) continue;
+        if (!pr[i] || i == 6 || i == 7) continue;
         uint32_t max = n[i] ? n[i] : BR_MAX[i], rm = 0;
         if (v[i] > max) { v[i] = max; phys_rw(g_base + BR[i].val, &v[i], 4, 1); }
         if (n[i] && !phys_rw(g_base + BR[i].title - 0x10 + 0x2c, &rm, 4, 0) && rm != n[i]) phys_rw(g_base + BR[i].title - 0x10 + 0x2c, &n[i], 4, 1);   /* slider range = items found */
