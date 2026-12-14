@@ -36,6 +36,7 @@ bits 64
 org CAVE
 %define RVA(x) ($$ + (x) - CAVE)
 
+%define TICK    0xE7C7EC0
 %define LEFT    0xE7C7ED0
 %define FORCE   0xE7C7ED8          ; asm/companion.asm, this pass only
 %define PUT     0x5C349E0
@@ -47,6 +48,7 @@ org CAVE
 %define HAIR    0x864B03AE          ; piece 0x4F8B73EB, the hair skinsave puts back
 %define HAIRCOL 0x83BC550A          ; piece 0x5D788B10
 
+        mov     dword [rel RVA(TICK)], 0        ; next not_ready (if save script overwrites) requests immediately
         sub     rsp, 8                          ; entry is 8 (mod 16); the put wants 0
         call    RVA(PUT)
         add     rsp, 8
