@@ -48,7 +48,7 @@
 #include "patches.h"
 #endif
 
-#define VERSION   "1.9.30"
+#define VERSION   "1.9.31"
 #define DIR_      "/data/vi-patch"
 #define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
@@ -170,7 +170,7 @@ static void load_config(int n) {
                        "# Radio: music in /data/vi-patch/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
                        "# Color filter: Color Filter and Filter Strength rows in the VI-PATCH tab (colorfilter.txt).\n"
                        "# No criminal profile: crimes no longer lower your criminal profile; it always shows Professional.\n"
-                       "# Weapons anywhere: draw, aim and fire anywhere, also in the house area and inside buildings; you can shoot and kill any NPC.\n"
+                       "# Weapons anywhere: draw, aim and fire anywhere, also in the house area and inside buildings; you can shoot and kill any NPC; in missions the weapon wheel is not greyed out.\n"
                        "# Explosion dismemberment: every explosion near a person blows arms, legs and heads off (also dead bodies).\n"
                        "# Breast settings: the five Breast rows (Cosmetic Volume, Spacing, Height, Volume, Lift) and the Save Body Preset button (writes bodypreset.txt) in the VI-PATCH tab > Body. Needs Unlock hidden settings.\n"
                        "# Mandy outfits & hair: the Mandy Hair Style row in the VI-PATCH tab > Mandy. Needs Unlock hidden settings.\n\n");

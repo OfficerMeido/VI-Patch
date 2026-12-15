@@ -68,7 +68,12 @@ static const struct pline gNCP[] = {
      asm/npckill.asm, hook 0x368FB87): those NPCs can be killed
   10 no-weapon-area hit check in the hit validator 0x3CC0270 (0x1633D80(victim, position, 2) = 'guns do no damage
      here': strip club, house area; the hit was marked no damage and the NPC did not even react) -> ignored for every
-     victim except the player (cave 0xE81F980, asm/clubdmg.asm, hook 0x3CC11EB) */
+     victim except the player (cave 0xE81F980, asm/clubdmg.asm, hook 0x3CC11EB)
+  11 weapon wheel greyed out in some mission parts (wheel7 branch trace 2026-12-15): the weapon wheel script's 'may this
+     gun be picked' helper returns 0 at script offset 0x66B65 when bit 4 of the gun's flags is set (mission parts set
+     it for every gun). The script VM branch applier 0xF960AC (hook) goes through cave 0xE81F9C0 (asm/wheelgate.asm),
+     which turns only that branch, only in the weapon wheel script (two code signatures), into the jump, so the
+     script goes on to the game's own checks (0x6D7CCC0 'may use weapon' ...) as when the guns are free */
 static const struct pline gWA[] = {
   {0x1ebe520, 6, "554889e54157", "b001c30f1f00"},
   {0x2c5001e, 6, "0f8559510000", "660f1f440000"},
@@ -85,6 +90,8 @@ static const struct pline gWA[] = {
   {0x368fb87, 9, "4539fe0f8461010000", "e9b4fd180b90909090"},
   {0xe81f980, 36, "000000000000000000000000000000000000000000000000000000000000000000000000", "84c0741b488b8528feffff483b051ec34bff0f84d80b4af5f0ff0571ffffffe94f184af5"},
   {0x3cc11eb, 8, "84c00f857df3ffff", "e990e7b50a909090"},
+  {0xe81f9c0, 95, "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "4883fa01754c488b9d48fbffff488b9be80000004c8da3676b06004c39e0753249be68404fd9e2b620a64c39b35f6b0600751f49be1fcdd5db9fe80bb54c39b3d36a0600750cba05000000f0ff0502ffffff4901d34c8d4c1002e9cef376f2"},
+  {0xf960ac, 13, "4901d34c8d4c1002e9348dffff", "e90f99880d9090909090909090"},
 };
 /* Explosion dismemberment (BLOOD-RAGDOLL.md / runs/explode, console-tested 2026-12-06): the explosion limb chain roll in
    0x5D7A5B0 (only called from the DISMEMBERMENT_DEFAULT explosion path 0x50F35C0) always succeeds when the game chance > 0:
