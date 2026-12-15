@@ -62,7 +62,13 @@ static const struct pline gNCP[] = {
      building door, drawing works inside
    6 'weapon not ready' flag +0x15F3 0x2C55F13 -> nop
    7 shot-blocked check 0xA37A40 -> no for the player (cave 0xE81F8A0, asm/shotgate.asm)
-   8 per-frame 'player firing disabled' bit (component +0x1078 +0xCB1 bit 3) 0x2869A97 jne -> nop: the trigger works inside */
+   8 per-frame 'player firing disabled' bit (component +0x1078 +0xCB1 bit 3) 0x2869A97 jne -> nop: the trigger works inside
+   9 injury-level cap in 0x368F9D0 (an NPC's 'lowest level they may reach' stops the hit at a health floor, so
+     story-protected NPCs fall over and get back up) -> skipped for every ped except the player (cave 0xE81F940,
+     asm/npckill.asm, hook 0x368FB87): those NPCs can be killed
+  10 no-weapon-area hit check in the hit validator 0x3CC0270 (0x1633D80(victim, position, 2) = 'guns do no damage
+     here': strip club, house area; the hit was marked no damage and the NPC did not even react) -> ignored for every
+     victim except the player (cave 0xE81F980, asm/clubdmg.asm, hook 0x3CC11EB) */
 static const struct pline gWA[] = {
   {0x1ebe520, 6, "554889e54157", "b001c30f1f00"},
   {0x2c5001e, 6, "0f8559510000", "660f1f440000"},
@@ -75,6 +81,10 @@ static const struct pline gWA[] = {
   {0xe81f8a0, 34, "00000000000000000000000000000000000000000000000000000000000000000000", "488b4708483b0505c44bff750af0ff055400000031c0c3554889e54157e9848121f2"},
   {0xa37a40, 6, "554889e54157", "e95b7ede0d90"},
   {0x2869a97, 6, "0f85ab0b0000", "660f1f440000"},
+  {0xe81f940, 35, "0000000000000000000000000000000000000000000000000000000000000000000000", "483b1d69c34bff750e4539fe0f849f03e7f4e93902e7f4f0ff05aeffffffe98e03e7f4"},
+  {0x368fb87, 9, "4539fe0f8461010000", "e9b4fd180b90909090"},
+  {0xe81f980, 36, "000000000000000000000000000000000000000000000000000000000000000000000000", "84c0741b488b8528feffff483b051ec34bff0f84d80b4af5f0ff0571ffffffe94f184af5"},
+  {0x3cc11eb, 8, "84c00f857df3ffff", "e990e7b50a909090"},
 };
 /* Explosion dismemberment (BLOOD-RAGDOLL.md / runs/explode, console-tested 2026-12-06): the explosion limb chain roll in
    0x5D7A5B0 (only called from the DISMEMBERMENT_DEFAULT explosion path 0x50F35C0) always succeeds when the game chance > 0:
@@ -84,11 +94,15 @@ static const struct pline gEXD[] = {
 };
 /* Dismemberment row (payload only, own block): bullet cut chance = max(game chance, DM_CH) at the roll 0x50F36D2 (asm/gore_dm_own.asm;
    DM_CH float at 0xE803038 is written by dm_tick, not part of the lines) + whole arm / leg allowed (the upper-arm / thigh
-   bit filter "and [rbp-0x80], rcx" at 0x50F3BB8 -> nop). Console-tested 2026-12-04 (100 % = one shot). */
+   bit filter "and [rbp-0x80], rcx" at 0x50F3BB8 -> nop). Console-tested 2026-12-04 (100 % = one shot).
+   + protected NPCs (gorediag-2, 2026-12-15): the bullet gore handler 0x50F1F10 skipped the cut roll for every ped whose
+   'lowest injury level it may reach' (+0xB4 of its +0x20 object) is below 5 (cannot die: story-protected); the test
+   cmp [rax+0xB4], 5 at 0x50F23A9 becomes cmp ..., 0 (never true), so they lose limbs like everyone else. */
 static const struct pline gDM[] = {
   {0xe803000, 54, "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "488d64248051488b8db0feffff4885c974048379780059488da424800000007408c5fa5f050f000000c5f057c9c5f82ec1e9a4068ff6"},
   {0x50f3bb8, 4, "48214d80", "0f1f4000"},
   {0x50f36d2, 8, "c5f057c9c5f82ec1", "e929f97009909090"},
+  {0x50f23a9, 7, "83b8b400000005", "83b8b400000000"},
 };
 /* Breast settings (vipatch.txt "Breast settings", default 0): the VI-PATCH > Body rows (Breast Cosmetic Volume / Spacing / Height / Volume / Lift, Save Body Preset, Body Preset): row records, state records,
    the text table 2 + its lookup chain, the new row list. Needs "Unlock hidden settings". Caves and data first, the two jumps last. */

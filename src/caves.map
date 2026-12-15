@@ -129,4 +129,6 @@ own    | 0xE803000 | 0xE803040   | Dismemberment          |          | gDM cave 
 own    | 0xE81F800 | 0xE81F821   | Weapons anywhere       |          | 'may A attack B' 0x2C48330 -> yes for the player (asm/atkplayer.asm)
 own    | 0xE81F840 | 0xE81F889   | Weapons anywhere       |          | weapon-type filter 0x1ECD710 -> allowed for the player (asm/weapallowed.asm)
 own    | 0xE81F8A0 | 0xE81F8C2   | Weapons anywhere       |          | shot-blocked check 0xA37A40 -> no for the player (asm/shotgate.asm)
-own    | 0xE81F900 | 0xE81F90C   | Weapons anywhere       |          | three u32 counters written by the caves above
+own    | 0xE81F900 | 0xE81F914   | Weapons anywhere       |          | five u32 counters written by the caves above
+own    | 0xE81F940 | 0xE81F963   | Weapons anywhere       |          | injury-level cap 0x368F9D0 -> skipped for NPCs, kept for the player (asm/npckill.asm)
+own    | 0xE81F980 | 0xE81F9A4   | Weapons anywhere       |          | no-weapon-area hit check 0x3CC11EB -> ignored for NPC victims, kept for the player (asm/clubdmg.asm)

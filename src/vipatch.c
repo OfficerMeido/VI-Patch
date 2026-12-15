@@ -170,7 +170,7 @@ static void load_config(int n) {
                        "# Radio: music in /data/vi-patch/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
                        "# Color filter: Color Filter and Filter Strength rows in the VI-PATCH tab (colorfilter.txt).\n"
                        "# No criminal profile: crimes no longer lower your criminal profile; it always shows Professional.\n"
-                       "# Weapons anywhere: draw, aim and fire anywhere, also in the house area and inside buildings; you can shoot any NPC.\n"
+                       "# Weapons anywhere: draw, aim and fire anywhere, also in the house area and inside buildings; you can shoot and kill any NPC.\n"
                        "# Explosion dismemberment: every explosion near a person blows arms, legs and heads off (also dead bodies).\n"
                        "# Breast settings: the five Breast rows (Cosmetic Volume, Spacing, Height, Volume, Lift) and the Save Body Preset button (writes bodypreset.txt) in the VI-PATCH tab > Body. Needs Unlock hidden settings.\n"
                        "# Mandy outfits & hair: the Mandy Hair Style row in the VI-PATCH tab > Mandy. Needs Unlock hidden settings.\n\n");
@@ -754,6 +754,7 @@ static void fpfov_tick(void) {
    gDM in (cave, whole arm / leg filter off, roll site). 100 = every limb / head hit cuts. Payload only (own block): the row
    waits until the block is made. The value is kept in /data/vi-patch/dismrow.txt (no file = 0) and put back at first sight. */
 #define DM_CH    0xE803038u
+#define GDM_N    ((int)(sizeof gDM / sizeof gDM[0]))
 #define DM_FILE  DIR_ "/dismrow.txt"
 static int g_dm_last = -1;
 static uint32_t dm_saved(void) {
@@ -762,13 +763,13 @@ static uint32_t dm_saved(void) {
     return s < 0 || s > 100 ? 0u : (uint32_t)s;
 }
 static int dm_apply(uint32_t v) {
-    int st = lines_state(gDM, 3);
+    int st = lines_state(gDM, GDM_N);
     float f = (float)v / 100.0f;
     if (v) {
         if (phys_rw(g_base + DM_CH, &f, 4, 1)) return -1;              /* chance first, then the cave / jump */
-        return st == S_DONE ? 0 : st == S_ORIG ? lines_write(gDM, 3, 1) : -1;
+        return st == S_DONE ? 0 : st == S_ORIG ? lines_write(gDM, GDM_N, 1) : -1;
     }
-    int r = st == S_ORIG ? 0 : st == S_DONE ? lines_write(gDM, 3, 0) : -1;
+    int r = st == S_ORIG ? 0 : st == S_DONE ? lines_write(gDM, GDM_N, 0) : -1;
     phys_rw(g_base + DM_CH, &f, 4, 1);
     return r;
 }
