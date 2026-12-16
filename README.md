@@ -186,11 +186,8 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > No Dark Edges=0
 > Gore dead bodies=0
 > No criminal profile=0
-> Weapons anywhere=0
 > Explosion dismemberment=0
 > Unlock hidden settings=1
-> Breast settings=0
-> Mandy outfits & hair=0
 > Ultrawide 21:9=0
 > Ultrawide 32:9=0
 > FOV=1
