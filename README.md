@@ -194,6 +194,10 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > Ultrawide 21:9=0
 > Ultrawide 32:9=0
 > FOV=1
+> Weapons anywhere=1
+> Body presets=1
+> Breast settings=1
+> Mandy outfits & hair=1
 > ```
 
 ### Payload Manager
